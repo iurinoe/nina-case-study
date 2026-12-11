@@ -1,0 +1,370 @@
+{
+ "name": "L5 Tool - Shopify Unificada",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "acao"
+      },
+      {
+       "name": "valor"
+      }
+     ]
+    }
+   },
+   "id": "b656b474-0315-43d3-9704-19775ae6e438",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    256,
+    432
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "$execution.customData.title = '[SHOPIFY] ' + $('Execute Workflow Trigger').first().json.acao.toUpperCase() + ': ' + $('Execute Workflow Trigger').first().json.valor;\nreturn $input.all();"
+   },
+   "id": "a044ef3e-2689-4080-9950-f1537f887c81",
+   "name": "Define Nome p/ Log",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    480,
+    432
+   ]
+  },
+  {
+   "parameters": {
+    "rules": {
+     "values": [
+      {
+       "conditions": {
+        "string": [
+         {
+          "value1": "={{ $('Execute Workflow Trigger').first().json.acao.toLowerCase() }}",
+          "value2": "buscar"
+         }
+        ],
+        "combinator": "and",
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 1
+        }
+       },
+       "renameOutput": true,
+       "outputKey": "buscar"
+      },
+      {
+       "conditions": {
+        "string": [
+         {
+          "value1": "={{ $('Execute Workflow Trigger').first().json.acao.toLowerCase() }}",
+          "value2": "detalhes"
+         }
+        ],
+        "combinator": "and",
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 1
+        }
+       },
+       "renameOutput": true,
+       "outputKey": "detalhes"
+      },
+      {
+       "conditions": {
+        "string": [
+         {
+          "value1": "={{ $('Execute Workflow Trigger').first().json.acao.toLowerCase() }}",
+          "value2": "rastreio"
+         }
+        ],
+        "combinator": "and",
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 1
+        }
+       },
+       "renameOutput": true,
+       "outputKey": "rastreio"
+      }
+     ]
+    },
+    "options": {
+     "fallbackOutput": "extra"
+    }
+   },
+   "id": "82055161-a592-4d92-a79d-1c7ab4a7f683",
+   "name": "Qual Ação?",
+   "type": "n8n-nodes-base.switch",
+   "typeVersion": 3.4,
+   "position": [
+    704,
+    400
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "return [{ json: { status: \"erro\", mensagem: \"Ação não suportada. Use 'buscar', 'detalhes' ou 'rastreio'.\" } }];"
+   },
+   "id": "a5e17c36-d77c-48fd-9ec2-043b2bbb3cee",
+   "name": "Erro: Ação Desconhecida",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    928,
+    816
+   ]
+  },
+  {
+   "parameters": {
+    "url": "=https://example-store.myshopify.com/admin/api/2024-01/orders.json?name=%23{{ $('Execute Workflow Trigger').first().json.valor }}&status=any&limit=5",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "options": {}
+   },
+   "id": "e591c9cd-6183-4e3e-bd55-1a22ec6dd5d2",
+   "name": "Shopify - Search",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    928,
+    48
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   },
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst orders = body?.orders || [];\n\nif (orders.length === 0) {\n  return [{ json: { status: \"nao_encontrado\", mensagem: \"Nenhum pedido Shopify encontrado com este número.\" } }];\n}\n\nconst formatados = orders.map(o => ({\n  id_longo: o.id,\n  numero: o.name,\n  data_compra: o.created_at,\n  status_financeiro: o.financial_status,\n  status_envio: o.fulfillment_status,\n  valor: o.total_price,\n  estado_entrega: o.shipping_address?.province,\n  produtos: o.line_items?.map(i => i.title).join(', '),\n  anotacoes: o.note || o.tags || \"\"\n}));\n\nreturn [{ json: { encontrados: formatados.length, pedidos: formatados } }];"
+   },
+   "id": "ff34af18-d130-4bc3-9470-3df07ec83ac4",
+   "name": "Tratar Resposta (Search)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1152,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "url": "=https://example-store.myshopify.com/admin/api/2024-01/orders/{{ $('Execute Workflow Trigger').first().json.valor }}.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "options": {}
+   },
+   "id": "8bf1409f-ab09-4b4b-8717-d9b825b07e4b",
+   "name": "Shopify - Details",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    928,
+    336
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   },
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst order = body?.order;\n\nif (!order) {\n  return [{ json: { status: \"erro\", mensagem: \"Detalhes não encontrados.\" } }];\n}\n\nreturn [{ json: {\n  id_longo: order.id,\n  numero: order.name,\n  status_financeiro: order.financial_status,\n  status_envio: order.fulfillment_status,\n  data: order.created_at,\n  valor_total: order.total_price,\n  cliente: {\n    nome: (order.customer?.first_name || '') + \" \" + (order.customer?.last_name || ''),\n    email: order.customer?.email,\n    telefone: order.customer?.phone\n  },\n  endereco: {\n    rua: order.shipping_address?.address1,\n    numero: order.shipping_address?.address2,\n    cidade: order.shipping_address?.city,\n    estado: order.shipping_address?.province,\n    cep: order.shipping_address?.zip\n  },\n  produtos: order.line_items?.map(i => i.title)\n}}];"
+   },
+   "id": "9341c588-140d-4638-9b24-115ec4ef3452",
+   "name": "Tratar Resposta (Details)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1168,
+    192
+   ]
+  },
+  {
+   "parameters": {
+    "url": "=https://example-store.myshopify.com/admin/api/2024-01/orders/{{ $('Execute Workflow Trigger').first().json.valor }}/fulfillments.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "options": {}
+   },
+   "id": "14a154db-8596-4800-89e1-6012b366490f",
+   "name": "Shopify - Fulfillments",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    928,
+    624
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   },
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst fulfillments = body?.fulfillments || [];\nconst orderId = $('Execute Workflow Trigger').first().json.valor;\n\nif (fulfillments.length === 0) {\n  return [{ json: { \n    status: \"sem_rastreio\", \n    mensagem: \"Nenhum rastreio encontrado para este pedido.\",\n    order_id: orderId,\n    rastreio_disponivel: false\n  } }];\n}\n\nconst rastreios = fulfillments.map(f => {\n  const dataEnvio = f.created_at ? new Date(f.created_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : null;\n  const codigoRastreio = f.tracking_number || null;\n  const transportadora = f.tracking_company || 'Não informada';\n  const linkRastreio = f.tracking_url || null;\n  \n  const resumoRastreio = codigoRastreio \n    ? `Pedido enviado via ${transportadora}. Código: ${codigoRastreio}. Data de envio: ${dataEnvio || 'não informada'}.`\n    : 'Rastreio não disponível.';\n  \n  const rastreioSiteAcme = codigoRastreio \n    ? `https://www.example-store.com/pages/rastreio?codigo=${codigoRastreio}`\n    : null;\n  \n  return {\n    order_id: orderId,\n    rastreio_disponivel: !!codigoRastreio,\n    transportadora: transportadora,\n    codigo_rastreio: codigoRastreio,\n    link_rastreio: linkRastreio,\n    data_envio: dataEnvio,\n    resumo_rastreio: resumoRastreio,\n    rastreio_site_acme: rastreioSiteAcme,\n    status: f.status\n  };\n});\n\nreturn [{ json: { rastreios } }];"
+   },
+   "id": "54dc6839-4590-4a31-8763-78d34c0a2b2c",
+   "name": "Tratar Resposta (Fulfill)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1152,
+    672
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const err = $json.error || $json;\nconst msg = typeof err === 'string' ? err : (err.message || JSON.stringify(err).slice(0, 300));\nreturn [{ json: { status: 'erro', mensagem: `Falha ao comunicar com a Shopify: ${msg}` } }];"
+   },
+   "id": "2f5e1b8e-5d1f-4a49-a467-e4995f323005",
+   "name": "Erro: Falha na API Shopify",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1168,
+    352
+   ]
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Define Nome p/ Log",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Define Nome p/ Log": {
+   "main": [
+    [
+     {
+      "node": "Qual Ação?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Qual Ação?": {
+   "main": [
+    [
+     {
+      "node": "Shopify - Search",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Shopify - Details",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Shopify - Fulfillments",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Ação Desconhecida",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Search": {
+   "main": [
+    [
+     {
+      "node": "Tratar Resposta (Search)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Details": {
+   "main": [
+    [
+     {
+      "node": "Tratar Resposta (Details)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Fulfillments": {
+   "main": [
+    [
+     {
+      "node": "Tratar Resposta (Fulfill)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

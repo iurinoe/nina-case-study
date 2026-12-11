@@ -1,0 +1,63 @@
+{
+ "name": "L4 Tool - Simular Parcelamento",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "amount"
+      },
+      {
+       "name": "installments_requested"
+      }
+     ]
+    }
+   },
+   "id": "2815e68d-d21f-4c93-a876-87b0da3d28f5",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    80,
+    416
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst input = $('Execute Workflow Trigger').first().json || {};\nconst amountRaw = String(input.amount || '0').replace(/[^0-9.,]/g, '').replace(',', '.');\nconst amount = parseFloat(amountRaw || '0');\n\nconst formatMoney = (val) => val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });\n\nif (amount <= 0) {\n  return [{ json: { status: 'erro', mensagem: 'Valor inválido para simulação de parcelamento.' } }];\n}\n\nconst maxParcelas = 12;\nconst valorParcela = amount / maxParcelas;\n\nconst pixPrice = amount * 0.90; // 10% de desconto no PIX\n\nconst msg = `Em até ${maxParcelas}x de ${formatMoney(valorParcela)} sem juros no cartão, ou por ${formatMoney(pixPrice)} à vista no PIX (10% OFF).`;\n\nreturn [{\n  json: {\n    status: 'sucesso',\n    valor_total: amount,\n    max_parcelas: maxParcelas,\n    valor_parcela: valorParcela,\n    valor_parcela_formatado: formatMoney(valorParcela),\n    preco_pix: pixPrice,\n    preco_pix_formatado: formatMoney(pixPrice),\n    mensagem: msg\n  }\n}];\n"
+   },
+   "id": "dd7b4727-d7a2-40ee-bf18-8e94ed8d5ec7",
+   "name": "Calcular Parcelamento Shopify",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    304,
+    416
+   ]
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Calcular Parcelamento Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

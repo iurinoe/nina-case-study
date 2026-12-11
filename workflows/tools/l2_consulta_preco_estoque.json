@@ -1,0 +1,172 @@
+{
+ "name": "L2 Tool - Consulta Preço",
+ "nodes": [
+  {
+   "id": "trigger",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "sku_id"
+      },
+      {
+       "name": "produto_sku_id"
+      },
+      {
+       "name": "categoria"
+      },
+      {
+       "name": "modelo"
+      },
+      {
+       "name": "revestimento"
+      },
+      {
+       "name": "cor"
+      },
+      {
+       "name": "query"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "webhook_trigger",
+   "name": "Webhook Trigger",
+   "webhookId": "00000000-0000-0000-0000-000000000000",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    150
+   ],
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "webhook-example",
+    "responseMode": "lastNode",
+    "options": {}
+   }
+  },
+  {
+   "id": "resolver_node",
+   "name": "Resolver Preço Shopify",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    250,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "\nconst raw = $input.first()?.json || {};\nconst input = (raw.body && typeof raw.body === 'object') ? { ...raw, ...raw.body } : raw;\n\nconst rawSku = String(input.sku_id || input.produto_sku_id || input.sku || input.variant_id || input.query || '').trim();\nconst categoria = String(input.categoria || input.categoria_produto || '').trim().toLowerCase();\nconst modelo = String(input.modelo || input.modelo_escolhido || '').trim().toLowerCase();\nconst revestimento = String(input.revestimento || input.revestimento_escolhido || '').trim().toLowerCase();\nconst cor = String(input.cor || input.cor_escolhida || '').trim().toLowerCase();\n\nconst YAMPI_MAP = {\"281353199\":{\"product_id\":\"8430538784926\",\"product_title\":\"Poltrona Reclinável Manual Base Fixa com Gatilho Acme 1.0\",\"product_handle\":\"poltrona-reclinavel-acme-manual-com-gatilho\",\"variant_id\":\"45963692703902\",\"variant_title\":\"Tecido Suede / Bege\",\"price\":2969,\"compare_at_price\":3969,\"sku\":\"1031\",\"score\":8},\"281353208\":{\"product_id\":\"8430538784926\",\"product_title\":\"Poltrona Reclinável Manual Base Fixa com Gatilho Acme 1.0\",\"product_handle\":\"poltrona-reclinavel-acme-manual-com-gatilho\",\"variant_id\":\"45963692736670\",\"variant_title\":\"Tecido Suede / Marrom\",\"price\":2969,\"compare_at_price\":3969,\"sku\":\"1030\",\"score\":8},\"281353214\":{\"product_id\":\"8430538784926\",\"product_title\":\"Poltrona Reclinável Manual Base Fixa com Gatilho Acme 1.0\",\"product_handle\":\"poltrona-reclinavel-acme-manual-com-gatilho\",\"variant_id\":\"45963692769438\",\"variant_title\":\"Tecido Suede / Cinza\",\"price\":2969,\"compare_at_price\":3969,\"sku\":\"1029\",\"score\":8},\"281353215\":{\"product_id\":\"8430538784926\",\"product_title\":\"Poltrona Reclinável Manual Base Fixa com Gatilho Acme 1.0\",\"product_handle\":\"poltrona-reclinavel-acme-manual-com-gatilho\",\"variant_id\":\"45963692802206\",\"variant_title\":\"Tecido Suede / Preto\",\"price\":2969,\"compare_at_price\":3969,\"sku\":\"1028\",\"score\":8},\"281353216\":{\"product_id\":\"8431999058078\",\"product_title\":\"Poltrona Reclinável Elétrica Base Fixa Acme 1.0\",\"product_handle\":\"poltrona-reclinavel-acme-eletrica-fixa\",\"variant_id\":\"45966572683422\",\"variant_title\":\"Tecido Suede / Bege\",\"price\":3749,\"compare_at_price\":4749,\"sku\":\"1064\",\"score\":8},\"281353217\":{\"product_id\":\"8430538784926\",\"product_title\":\"Poltrona Reclinável Manual Base Fixa com Gatilho Acme 1.0\",\"product_handle\":\"poltrona-reclinavel-acme-manual-com-gatilho\",\"variant_id\":\"45963692834974\",\"variant_title\":\"Tecido Suede / Rosa\",\"price\":2969,\"compare_at_price\":3969,\"sku\":\"1027\",\n\n// ... [502450 characters omitted: embedded product/price data from the original store]\n"
+   }
+  },
+  {
+   "id": "buscar-preco-atual",
+   "name": "Buscar Preco Atual",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput",
+   "position": [
+    400,
+    0
+   ],
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "variant_id",
+       "condition": "eq",
+       "keyValue": "={{ $json.variant_id }}"
+      }
+     ]
+    },
+    "options": {
+     "limit": 1
+    }
+   }
+  },
+  {
+   "id": "aplicar-preco-atualizado",
+   "name": "Aplicar Preco Atualizado",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    600,
+    0
+   ],
+   "parameters": {
+    "jsCode": "const resultado = $('Resolver Preço Shopify').first()?.json || {};\nconst rows = $input.all().map(i => i.json || {}).filter(Boolean);\nconst fresh = rows.find(r => r && r.variant_id && r.variant_id === resultado.variant_id && r.price != null);\n\nif (!fresh || !resultado.variant_id) return [{ json: resultado }];\n\nfunction formatMoney(value) {\n  const num = Number(value);\n  return Number.isFinite(num) ? num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'R$ 0,00';\n}\n\nconst currentPrice = Number(fresh.price) || resultado.produto_preco || 0;\nconst compareAtPrice = Number(fresh.compare_at_price) || currentPrice;\nconst hasOriginal = compareAtPrice > currentPrice;\nconst pixPrice = currentPrice * 0.90;\nconst parcela = currentPrice / 12;\n\nreturn [{\n  json: {\n    ...resultado,\n    produto_preco: currentPrice,\n    produto_preco_formatado: formatMoney(currentPrice),\n    produto_preco_original: hasOriginal ? compareAtPrice : currentPrice,\n    produto_preco_original_formatado: formatMoney(hasOriginal ? compareAtPrice : currentPrice),\n    produto_preco_pix: formatMoney(pixPrice),\n    produto_preco_parcela: formatMoney(parcela),\n    preco_fonte: 'live_shopify',\n    preco_atualizado_em: fresh.updated_at || null\n  }\n}];\n"
+   }
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Resolver Preço Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Webhook Trigger": {
+   "main": [
+    [
+     {
+      "node": "Resolver Preço Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Resolver Preço Shopify": {
+   "main": [
+    [
+     {
+      "node": "Buscar Preco Atual",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Preco Atual": {
+   "main": [
+    [
+     {
+      "node": "Aplicar Preco Atualizado",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

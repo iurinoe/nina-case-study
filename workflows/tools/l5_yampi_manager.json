@@ -1,0 +1,1163 @@
+{
+ "name": "L5 Tool - Yampi Unificada v2",
+ "nodes": [
+  {
+   "id": "c4d2d01a-848b-4c65-a7e8-afd793a31128",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    240,
+    460
+   ],
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "acao"
+      },
+      {
+       "name": "valor"
+      },
+      {
+       "name": "texto_comentario"
+      },
+      {
+       "name": "cep"
+      },
+      {
+       "name": "rua"
+      },
+      {
+       "name": "numero"
+      },
+      {
+       "name": "complemento"
+      },
+      {
+       "name": "bairro"
+      },
+      {
+       "name": "cidade"
+      },
+      {
+       "name": "estado"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "9b401e56-18a5-48c9-b2f2-f877c78b0d75",
+   "name": "Normalizar Consulta",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    460,
+    460
+   ],
+   "parameters": {
+    "jsCode": "const input = $('Execute Workflow Trigger').first().json || {};\nconst acaoOriginal = String(input.acao || '').trim();\nconst acaoNormalizada = acaoOriginal.toLowerCase();\nconst valorOriginal = String(input.valor ?? '').trim();\nconst valorCompactado = valorOriginal.replace(/\\s+/g, ' ').trim();\nconst valorMinusculo = valorCompactado.toLowerCase();\nconst apenasNumeros = valorCompactado.replace(/\\D/g, '');\nconst temIndicadorTelefone = /tel|fone|whats|whatsapp|celular/.test(valorMinusculo);\n\nconst acoesPorIdInterno = ['historico', 'transacao', 'ler_comentarios', 'criar_comentario', 'atualizar_endereco'];\n\nlet tipoConsulta = 'pedido';\nlet valorNormalizado = valorCompactado;\nlet queryShopify = valorCompactado;\n\nif (acoesPorIdInterno.includes(acaoNormalizada)) {\n  // Contrato do L5.Suporte: pra essas acoes, 'valor' e SEMPRE o id_interno (id numerico Shopify) do\n  // pedido devolvido por uma chamada anterior de 'buscar' -- nunca telefone/cpf/email. Nao adivinhar\n  // o tipo por tamanho/prefixo do numero (isso já causou falso-positivo de 'telefone' pra pedidos\n  // antigos, e ate um match errado de pedido via busca fuzzy da Shopify).\n  tipoConsulta = 'pedido';\n  valorNormalizado = apenasNumeros || valorCompactado;\n  queryShopify = 'id:' + valorNormalizado;\n} else if (valorMinusculo.includes('@')) {\n  tipoConsulta = 'email';\n  valorNormalizado = valorMinusculo;\n  queryShopify = 'email:' + valorMinusculo;\n} else if (temIndicadorTelefone && apenasNumeros.length >= 10) {\n  tipoConsulta = 'telefone';\n  valorNormalizado = apenasNumeros;\n  queryShopify = 'phone:' + apenasNumeros;\n} else if (apenasNumeros.length === 11 && (valorCompactado.includes('.') || valorCompactado.includes('-'))) {\n  tipoConsulta = 'cpf';\n  valorNormalizado = apenasNumeros;\n  queryShopify = apenasNumeros;\n} else if (apenasNumeros.length === 14 && (valorCompactado.includes('.') || valorCompactado.includes('/') || valorCompactado.includes('-'))) {\n  tipoConsulta = 'cnpj';\n  valorNormalizado = apenasNumeros;\n  queryShopify = apenasNumeros;\n} else if (apenasNumeros.length >= 10 && apenasNumeros.length <= 13) {\n  if (apenasNumeros.length === 13 && apenasNumeros.startsWith('69')) {\n    tipoConsulta = 'pedido';\n    valorNormalizado = apenasNumeros;\n    queryShopify = 'id:' + apenasNumeros;\n  } else {\n    tipoConsulta = 'telefone';\n    valorNormalizado = apenasNumeros;\n    queryShopify = 'phone:' + apenasNumeros;\n  }\n} else if (apenasNumeros.length >= 1) {\n  tipoConsulta = 'pedido';\n  valorNormalizado = apenasNumeros;\n  queryShopify = 'name:#' + apenasNumeros + ' OR name:' + apenasNumeros + ' OR id:' + apenasNumeros;\n} else if (valorCompactado.startsWith('#')) {\n  tipoConsulta = 'pedido';\n  const numOnly = valorCompactado.replace(/\\D/g, '');\n  valorNormalizado = numOnly || valorCompactado;\n  queryShopify = 'name:\"' + valorCompactado + '\" OR name:#' + numOnly;\n}\n\nreturn [{ json: {\n  acao_original: acaoOriginal,\n  acao_normalizada: acaoNormalizada,\n  valor_original: valorOriginal,\n  valor_normalizado: valorNormalizado,\n  tipo_consulta: tipoConsulta,\n  query_shopify: queryShopify\n} }];"
+   }
+  },
+  {
+   "id": "ecca6806-93a5-4a54-bdf8-491ecf857ed2",
+   "name": "Define Nome p/ Log",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    680,
+    460
+   ],
+   "parameters": {
+    "jsCode": "// Define nome legível para exibição nos logs de execução do n8n\nreturn $input.all();"
+   }
+  },
+  {
+   "id": "5ec064ce-2359-4502-a83f-511df940fc92",
+   "name": "Qual Ação?",
+   "type": "n8n-nodes-base.switch",
+   "typeVersion": 3,
+   "position": [
+    900,
+    460
+   ],
+   "parameters": {
+    "rules": {
+     "values": [
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "leftValue": "={{ $('Execute Workflow Trigger').first().json.acao.toLowerCase() }}",
+          "rightValue": "buscar",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "id": "7ff99daf-2482-4800-a3ed-563a87e88a3e"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Buscar"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "leftValue": "={{ $('Execute Workflow Trigger').first().json.acao.toLowerCase() }}",
+          "rightValue": "historico",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "id": "feb2e184-ef01-49f3-b1b4-8b18e12c2c8e"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Histórico"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "leftValue": "={{ $('Execute Workflow Trigger').first().json.acao.toLowerCase() }}",
+          "rightValue": "transacao",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "id": "6a215d67-c19c-42ed-ba2c-a914dc6f42f6"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Transação"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "leftValue": "={{ $('Execute Workflow Trigger').first().json.acao.toLowerCase() }}",
+          "rightValue": "ler_comentarios",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "id": "34bc5fa2-dbef-4554-8b4c-2c6f102595fe"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Ler comentários"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "leftValue": "={{ $('Execute Workflow Trigger').first().json.acao.toLowerCase() }}",
+          "rightValue": "criar_comentario",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "id": "a1afed01-26b8-40f7-8f5d-69523a58a737"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Criar comentário"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "leftValue": "={{ $('Execute Workflow Trigger').first().json.acao.toLowerCase() }}",
+          "rightValue": "atualizar_endereco",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "id": "8ea9c11f-bc41-4587-8738-482866f65c1d"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Atualizar endereço"
+      }
+     ]
+    },
+    "options": {
+     "fallbackOutput": "extra"
+    }
+   }
+  },
+  {
+   "id": "9e0ab058-8ff9-48b8-b53a-65ca6065ce07",
+   "name": "Erro: Ação Desconhecida",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1200,
+    920
+   ],
+   "parameters": {
+    "jsCode": "const acao = $('Execute Workflow Trigger').first().json.acao;\nreturn [{ json: { status: 'erro', mensagem: 'Ação \\'' + acao + '\\' não é reconhecida. Use: buscar, historico, transacao, ler_comentarios, criar_comentario ou atualizar_endereco.' } }];"
+   }
+  },
+  {
+   "id": "a41e2c1e-c8a0-4db8-99e1-0699a767e82c",
+   "name": "Shopify - Buscar",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "onError": "continueErrorOutput",
+   "position": [
+    1200,
+    100
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({\n  query: 'query SearchOrders($query: String!) { orders(first: 5, sortKey: CREATED_AT, reverse: true, query: $query) { edges { node { id name createdAt displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount } } shippingAddress { provinceCode city address1 address2 zip } fulfillments { trackingInfo { number company url } } lineItems(first: 20) { edges { node { title quantity originalUnitPriceSet { shopMoney { amount } } } } } transactions { id status kind gateway amountSet { shopMoney { amount } } } } } } }',\n  variables: {\n    query: $('Normalizar Consulta').first().json.query_shopify || $('Normalizar Consulta').first().json.valor_normalizado\n  }\n}) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "1b592aa4-ea4f-478b-a0c4-8b80fc486e17",
+   "name": "Tratar Resposta (Buscar)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1450,
+    100
+   ],
+   "parameters": {
+    "jsCode": "const meta = $('Normalizar Consulta').first().json || {};\nconst data = $input.first().json.data?.orders?.edges || [];\nconst rawOrders = data.map(e => e.node);\n\nconst statusMap = (financial, fulfillment) => {\n  const fin = String(financial || '').toUpperCase();\n  const ful = String(fulfillment || '').toUpperCase();\n  if (ful === 'FULFILLED') return 'Entregue / Enviado';\n  if (fin === 'PAID') return 'Pago';\n  if (fin === 'PENDING') return 'Aguardando pagamento';\n  if (fin === 'VOIDED' || fin === 'CANCELLED') return 'Cancelado';\n  if (fin === 'REFUNDED') return 'Reembolsado';\n  return fin || 'Pendente';\n};\n\nconst pedidos = rawOrders.map(order => {\n  const createdAt = order.createdAt ? new Date(order.createdAt) : null;\n  const dataCriacao = createdAt ? createdAt.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : null;\n  \n  let trackingObj = null;\n  for (const f of (order.fulfillments || [])) {\n    if (f.trackingInfo && f.trackingInfo.length > 0) {\n      trackingObj = f.trackingInfo[0];\n      break;\n    }\n  }\n\n  const numericId = order.id ? order.id.replace(/\\D/g, '') : null;\n  const orderNum = order.name ? order.name.replace('#', '') : numericId;\n  const transId = order.transactions?.[0]?.id ? order.transactions[0].id.replace(/\\D/g, '') : null;\n  const valorTotal = parseFloat(order.totalPriceSet?.shopMoney?.amount || 0);\n\n  return {\n    id_interno: numericId,\n    numero: orderNum,\n    data_criacao: dataCriacao,\n    timestamp_criacao: createdAt ? createdAt.getTime() : 0,\n    prazo_dias: null,\n    data_prevista: null,\n    data_prevista_yampi: null,\n    transaction_id: transId,\n    alerta_atraso: false,\n    status: statusMap(order.displayFinancialStatus, order.displayFulfillmentStatus),\n    valor_total: valorTotal,\n    estado_entrega: order.shippingAddress?.provinceCode || null,\n    rastreio: {\n      transportadora: trackingObj?.company || \"Não definida\",\n      codigo: trackingObj?.number || null,\n      link: trackingObj?.url || null,\n      rastreio_site_acme: trackingObj?.number ? ('https://www.example-store.com/pages/rastreio?codigo=' + trackingObj.number) : null\n    },\n    nota_fiscal_url: null,\n    itens: (order.lineItems?.edges || []).map(edge => ({\n      produto: edge.node.title,\n      quantidade: edge.node.quantity,\n      preco: parseFloat(edge.node.originalUnitPriceSet?.shopMoney?.amount || 0)\n    }))\n  };\n}).sort((a, b) => (b.timestamp_criacao || 0) - (a.timestamp_criacao || 0));\n\nif (pedidos.length === 0) {\n  let msg = undefined;\n  if (meta.tipo_consulta === 'cpf' || meta.tipo_consulta === 'cnpj') {\n    msg = \"Busca por CPF/CNPJ não está disponível na base atual — peça o número do pedido, e-mail ou telefone.\";\n  }\n  return [{\n    json: {\n      status: \"nao_encontrado\",\n      consulta: {\n        tipo: meta.tipo_consulta || \"pedido\",\n        original: meta.valor_original || \"\",\n        normalizado: meta.valor_normalizado || \"\"\n      },\n      ...(msg ? { mensagem: msg } : {}),\n      pedidos: []\n    }\n  }];\n}\n\nconst pedidoPrincipal = pedidos[0];\n\nreturn [{\n  json: {\n    status: \"sucesso\",\n    consulta: {\n      tipo: meta.tipo_consulta || \"pedido\",\n      original: meta.valor_original || \"\",\n      normalizado: meta.valor_normalizado || \"\"\n    },\n    encontrados: pedidos.length,\n    pedido_principal: pedidoPrincipal,\n    data_prevista_yampi: pedidoPrincipal.data_prevista_yampi || null,\n    pedidos\n  }\n}];"
+   }
+  },
+  {
+   "id": "343c8364-1be7-4825-b99b-867a9b74a2d5",
+   "name": "Shopify - Historico",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "onError": "continueErrorOutput",
+   "position": [
+    1200,
+    260
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({\n  query: 'query GetOrderHistory($query: String!) { orders(first: 1, query: $query) { edges { node { id name createdAt displayFinancialStatus displayFulfillmentStatus events(first: 20) { edges { node { id createdAt message } } } } } } }',\n  variables: {\n    query: $('Normalizar Consulta').first().json.query_shopify || $('Normalizar Consulta').first().json.valor_normalizado\n  }\n}) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "5a0dc897-4a09-460c-878b-19122e4ec3a0",
+   "name": "Tratar Resposta (Historico)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1450,
+    260
+   ],
+   "parameters": {
+    "jsCode": "const data = $input.first().json.data?.orders?.edges || [];\nif (!data || data.length === 0) {\n  return [{ json: { historico: [] } }];\n}\n\nconst orderNode = data[0]?.node;\nconst rawEvents = orderNode?.events?.edges || [];\n\nconst timeline = rawEvents.map(edge => {\n  const ev = edge.node;\n  const timestamp = ev.createdAt ? new Date(ev.createdAt) : null;\n  const rawMsg = ev.message || '';\n  const cleanMsg = rawMsg.replace(/<[^>]+>/g, '').trim();\n\n  return {\n    status: cleanMsg || 'Evento registrado',\n    data: timestamp ? timestamp.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : null,\n    hora: timestamp ? timestamp.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : null,\n    timestamp: timestamp ? timestamp.getTime() : 0\n  };\n}).sort((a, b) => a.timestamp - b.timestamp);\n\nconst timelineResumida = timeline.map(t => t.data + ' ' + t.hora + ' - ' + t.status).join(' → ');\nconst numericId = orderNode.id ? orderNode.id.replace(/\\D/g, '') : null;\nconst orderNum = orderNode.name ? orderNode.name.replace('#', '') : numericId;\n\nreturn [{\n  json: {\n    id_interno: numericId,\n    numero: orderNum,\n    status_atual: orderNode.displayFinancialStatus || 'Desconhecido',\n    timeline: timeline.map(({ timestamp, ...rest }) => rest),\n    timeline_resumida: timelineResumida,\n    total_mudancas: timeline.length\n  }\n}];"
+   }
+  },
+  {
+   "id": "e2e8e881-0c71-46d9-845f-3e4524cfa4fb",
+   "name": "Shopify - Transacao",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "onError": "continueErrorOutput",
+   "position": [
+    1200,
+    420
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({\n  query: 'query GetTransactionOrOrder($transGid: ID!, $orderQuery: String!) { transNode: node(id: $transGid) { ... on OrderTransaction { id status kind gateway createdAt amountSet { shopMoney { amount } } order { id name } } } orders(first: 1, query: $orderQuery) { edges { node { id name transactions { id status kind gateway createdAt amountSet { shopMoney { amount } } } } } } }',\n  variables: {\n    transGid: String($('Normalizar Consulta').first().json.valor_normalizado).startsWith('gid://')\n      ? $('Normalizar Consulta').first().json.valor_normalizado\n      : ('gid://shopify/OrderTransaction/' + $('Normalizar Consulta').first().json.valor_normalizado),\n    orderQuery: $('Normalizar Consulta').first().json.query_shopify || $('Normalizar Consulta').first().json.valor_normalizado\n  }\n}) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "476166c2-689d-4947-9b38-81ed2f303f70",
+   "name": "Tratar Resposta (Transacao)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1450,
+    420
+   ],
+   "parameters": {
+    "jsCode": "const respData = $input.first().json.data || {};\nlet transactions = [];\n\nif (respData.transNode) {\n  transactions.push(respData.transNode);\n} else if (respData.orders?.edges?.length > 0) {\n  const order = respData.orders.edges[0].node;\n  transactions = order.transactions || [];\n}\n\nif (!transactions || transactions.length === 0) {\n  return [{ json: { transacoes: [] } }];\n}\n\nconst statusMap = {\n  'SUCCESS': 'aprovado',\n  'PENDING': 'pendente',\n  'FAILURE': 'cancelado',\n  'ERROR': 'cancelado'\n};\n\nconst result = transactions.map(trans => {\n  const statusOriginal = trans.status || 'Desconhecido';\n  const statusNormalizado = statusMap[statusOriginal] || statusOriginal.toLowerCase();\n  const valor = parseFloat(trans.amountSet?.shopMoney?.amount || 0);\n  const metodoPagamento = trans.gateway || 'Não informado';\n  const numericId = trans.id ? trans.id.replace(/\\D/g, '') : null;\n\n  return {\n    id: numericId,\n    valor: valor,\n    status_original: statusOriginal,\n    status_normalizado: statusNormalizado,\n    metodo_pagamento: metodoPagamento,\n    parcelas_max: 1,\n    resumo_status: 'Status: ' + statusOriginal + ' (' + statusNormalizado + '). Pagamento: ' + metodoPagamento + '.'\n  };\n});\n\nreturn result.map(t => ({ json: t }));"
+   }
+  },
+  {
+   "id": "47127e61-a270-45ba-8d55-b029284660e2",
+   "name": "Shopify - Ler Comentarios",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "onError": "continueErrorOutput",
+   "position": [
+    1200,
+    580
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({\n  query: 'query GetOrderNote($query: String!) { orders(first: 1, query: $query) { edges { node { id name note } } } }',\n  variables: {\n    query: $('Normalizar Consulta').first().json.query_shopify || $('Normalizar Consulta').first().json.valor_normalizado\n  }\n}) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "d2f98c5c-750e-4f5d-a809-1a51812bc9de",
+   "name": "Tratar Resposta (Ler Coment)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1450,
+    580
+   ],
+   "parameters": {
+    "jsCode": "const data = $input.first().json.data?.orders?.edges || [];\nif (!data || data.length === 0) {\n  return [{ json: { comentarios: [] } }];\n}\n\nconst order = data[0].node;\nconst note = order?.note || '';\nif (!note.trim()) {\n  return [{ json: { comentarios: [] } }];\n}\n\nconst lines = note.split('\\n').map(l => l.trim()).filter(Boolean);\nconst lineRegex = /^\\[(\\d{2}\\/\\d{2}\\/\\d{4})\\s+(\\d{2}:\\d{2})\\]\\s*([^:]+):\\s*(.+)$/;\n\nconst comments = lines.map((line, idx) => {\n  const match = line.match(lineRegex);\n  if (match) {\n    return {\n      id: String(idx + 1),\n      texto: match[4].trim(),\n      autor: match[3].trim(),\n      data: match[1],\n      hora: match[2]\n    };\n  } else {\n    return {\n      id: String(idx + 1),\n      texto: line,\n      autor: 'Sistema / Observação',\n      data: null,\n      hora: null\n    };\n  }\n});\n\nreturn [{ json: { comentarios: comments } }];"
+   }
+  },
+  {
+   "id": "eb7c7ab2-d793-438a-9779-001c6a62c16a",
+   "name": "Shopify - Buscar p/ Comentario",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "onError": "continueErrorOutput",
+   "position": [
+    1200,
+    740
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({\n  query: 'query GetOrderForComment($query: String!) { orders(first: 1, query: $query) { edges { node { id name note } } } }',\n  variables: {\n    query: $('Normalizar Consulta').first().json.query_shopify || $('Normalizar Consulta').first().json.valor_normalizado\n  }\n}) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "c18a29e4-8456-4c91-a189-e1e4798e1f01",
+   "name": "Preparar Comentario",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1420,
+    740
+   ],
+   "parameters": {
+    "jsCode": "const orders = $input.first().json.data?.orders?.edges || [];\nif (!orders || orders.length === 0) {\n  return [{\n    json: {\n      orderFound: false,\n      status: \"erro\",\n      mensagem: \"Pedido não encontrado na Shopify.\"\n    }\n  }];\n}\n\nconst order = orders[0].node;\nconst orderGid = order.id;\nconst notaAtual = order.note || '';\n\nconst input = $('Execute Workflow Trigger').first().json || {};\nconst textoComentario = String(input.texto_comentario || '').trim();\n\nconst agora = new Date();\nconst dataStr = agora.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });\nconst horaStr = agora.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });\n\nconst novaLinha = '[' + dataStr + ' ' + horaStr + '] Nina (IA): ' + textoComentario;\nconst notaFinal = notaAtual ? (notaAtual + '\\n' + novaLinha) : novaLinha;\n\nreturn [{\n  json: {\n    orderFound: true,\n    orderGid: orderGid,\n    notaFinal: notaFinal,\n    order_id: $('Normalizar Consulta').first().json.valor_normalizado\n  }\n}];"
+   }
+  },
+  {
+   "id": "d9e83712-4c59-4b61-9c88-e9f3b1456a02",
+   "name": "Pedido Encontrado p/ Coment?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1640,
+    740
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "6f5c8c50-b851-4c28-98e3-4f9fa4c7a522",
+       "leftValue": "={{ $json.orderFound }}",
+       "rightValue": true,
+       "operator": {
+        "type": "boolean",
+        "operation": "equals"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "4928f612-4c59-4b61-9c88-e9f3b1456a05",
+   "name": "Erro: Pedido Não Encontrado (Comentário)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1860,
+    860
+   ],
+   "parameters": {
+    "jsCode": "return [{ json: { status: 'erro', mensagem: 'Pedido não encontrado na Shopify.' } }];"
+   }
+  },
+  {
+   "id": "b459281a-4c29-4d61-89ef-3b1456a02c91",
+   "name": "Shopify - Salvar Comentario",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "onError": "continueErrorOutput",
+   "position": [
+    1860,
+    720
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({\n  query: 'mutation UpdateOrderNote($input: OrderInput!) { orderUpdate(input: $input) { order { id note } userErrors { field message } } }',\n  variables: {\n    input: {\n      id: $json.orderGid,\n      note: $json.notaFinal\n    }\n  }\n}) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "625d485c-70ed-4bb2-926e-1105a36bb4ec",
+   "name": "Tratar Resposta (Criar Coment)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2100,
+    720
+   ],
+   "parameters": {
+    "jsCode": "const resp = $input.first().json.data?.orderUpdate;\nconst userErrors = resp?.userErrors || [];\nif (userErrors.length > 0) {\n  return [{\n    json: {\n      status: \"erro\",\n      mensagem: 'Erro ao salvar comentário na Shopify: ' + userErrors.map(e => e.message).join('; ')\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    order_id: $('Normalizar Consulta').first().json.valor_normalizado,\n    status: \"sucesso\",\n    mensagem: \"Comentário inserido com sucesso na Shopify.\"\n  }\n}];"
+   }
+  },
+  {
+   "id": "59af16a6-4ee9-4092-aa64-46c282107985",
+   "name": "Validar Endereço",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1200,
+    1100
+   ],
+   "parameters": {
+    "jsCode": "const input = $('Execute Workflow Trigger').first().json || {};\nconst obrigatorios = ['cep','rua','numero','bairro','cidade','estado'];\nconst faltando = obrigatorios.filter(campo => !String(input[campo] || '').trim());\nreturn [{ json: { ...input, endereco_valido: faltando.length === 0, campos_faltando: faltando } }];"
+   }
+  },
+  {
+   "id": "286ba51c-b49d-4ea5-86fe-d275b088d862",
+   "name": "Endereço Completo?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1420,
+    1100
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "b2160914-1e5b-4c28-98e3-4f9fa4c7a522",
+       "leftValue": "={{ $json.endereco_valido }}",
+       "rightValue": true,
+       "operator": {
+        "type": "boolean",
+        "operation": "equals"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "63517c93-622b-4b96-92d6-573b65a5ba48",
+   "name": "Erro: Endereço Incompleto",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1640,
+    1220
+   ],
+   "parameters": {
+    "jsCode": "const faltando = $json.campos_faltando || [];\nreturn [{ json: { status: 'erro', mensagem: 'Endereço incompleto — faltando: ' + faltando.join(', ') + '. Não atualizei para evitar apagar dados do endereço atual do cliente.' } }];"
+   }
+  },
+  {
+   "id": "84de243f-9919-46c5-b40e-f2260bb48711",
+   "name": "Shopify - Buscar p/ Endereco",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "onError": "continueErrorOutput",
+   "position": [
+    1640,
+    1040
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({\n  query: 'query GetOrderForAddress($query: String!) { orders(first: 1, query: $query) { edges { node { id name } } } }',\n  variables: {\n    query: $('Normalizar Consulta').first().json.query_shopify || $('Normalizar Consulta').first().json.valor_normalizado\n  }\n}) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "f1a23894-4c59-4b61-9c88-e9f3b1456a03",
+   "name": "Preparar Endereço",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1860,
+    1040
+   ],
+   "parameters": {
+    "jsCode": "const orders = $input.first().json.data?.orders?.edges || [];\nif (!orders || orders.length === 0) {\n  return [{\n    json: {\n      orderFound: false,\n      status: \"erro\",\n      mensagem: \"Pedido não encontrado na Shopify.\"\n    }\n  }];\n}\n\nconst order = orders[0].node;\nconst input = $('Execute Workflow Trigger').first().json || {};\n\nconst rua = String(input.rua || '').trim();\nconst num = String(input.numero || '').trim();\nconst comp = String(input.complemento || '').trim();\nconst bairro = String(input.bairro || '').trim();\nconst cidade = String(input.cidade || '').trim();\nconst estado = String(input.estado || '').trim().toUpperCase();\nconst cepLimpo = String(input.cep || '').replace(/\\D/g, '');\nconst cepFmt = cepLimpo.length === 8 ? (cepLimpo.slice(0,5) + '-' + cepLimpo.slice(5)) : cepLimpo;\n\nreturn [{\n  json: {\n    orderFound: true,\n    orderGid: order.id,\n    shippingAddress: {\n      address1: rua + ', ' + num + (comp ? (' - ' + comp) : ''),\n      address2: bairro || '',\n      city: cidade,\n      provinceCode: estado,\n      zip: cepFmt,\n      countryCode: \"BR\"\n    }\n  }\n}];"
+   }
+  },
+  {
+   "id": "e8f73612-4c59-4b61-9c88-e9f3b1456a04",
+   "name": "Pedido Encontrado p/ Endereco?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    2080,
+    1040
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "7f5c8c50-b851-4c28-98e3-4f9fa4c7a523",
+       "leftValue": "={{ $json.orderFound }}",
+       "rightValue": true,
+       "operator": {
+        "type": "boolean",
+        "operation": "equals"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   }
+  },
+  {
+   "id": "6828f612-4c59-4b61-9c88-e9f3b1456a06",
+   "name": "Erro: Pedido Não Encontrado (Endereço)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2300,
+    1160
+   ],
+   "parameters": {
+    "jsCode": "return [{ json: { status: 'erro', mensagem: 'Pedido não encontrado na Shopify.' } }];"
+   }
+  },
+  {
+   "id": "a39b281a-4c29-4d61-89ef-3b1456a02c92",
+   "name": "Shopify - Atualizar Endereco",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "onError": "continueErrorOutput",
+   "position": [
+    2300,
+    1020
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({\n  query: 'mutation UpdateOrderAddress($input: OrderInput!) { orderUpdate(input: $input) { order { id shippingAddress { address1 address2 city provinceCode zip } } userErrors { field message } } }',\n  variables: {\n    input: {\n      id: $json.orderGid,\n      shippingAddress: $json.shippingAddress\n    }\n  }\n}) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "c4f5cd5f-65d0-42a0-912a-ec9e69061061",
+   "name": "Tratar Resposta (Atualizar)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2520,
+    1020
+   ],
+   "parameters": {
+    "jsCode": "const resp = $input.first().json.data?.orderUpdate;\nconst userErrors = resp?.userErrors || [];\nif (userErrors.length > 0) {\n  return [{\n    json: {\n      status: \"erro\",\n      mensagem: 'Erro ao atualizar endereço na Shopify: ' + userErrors.map(e => e.message).join('; ')\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    order_id: $('Normalizar Consulta').first().json.valor_normalizado,\n    status: \"sucesso\",\n    mensagem: \"Endereço atualizado com sucesso na Shopify.\"\n  }\n}];"
+   }
+  },
+  {
+   "id": "9517e612-2fd4-419a-a430-ffad333d8a07",
+   "name": "Erro: Falha na API Shopify",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2100,
+    460
+   ],
+   "parameters": {
+    "jsCode": "const err = $json.error || $json;\nconst msg = typeof err === 'string' ? err : (err.message || JSON.stringify(err).slice(0, 300));\nreturn [{ json: { status: 'erro', mensagem: 'Falha ao comunicar com a Shopify: ' + msg } }];"
+   }
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Normalizar Consulta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Normalizar Consulta": {
+   "main": [
+    [
+     {
+      "node": "Define Nome p/ Log",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Define Nome p/ Log": {
+   "main": [
+    [
+     {
+      "node": "Qual Ação?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Qual Ação?": {
+   "main": [
+    [
+     {
+      "node": "Shopify - Buscar",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Shopify - Historico",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Shopify - Transacao",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Shopify - Ler Comentarios",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Shopify - Buscar p/ Comentario",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Validar Endereço",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Ação Desconhecida",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Buscar": {
+   "main": [
+    [
+     {
+      "node": "Tratar Resposta (Buscar)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Historico": {
+   "main": [
+    [
+     {
+      "node": "Tratar Resposta (Historico)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Transacao": {
+   "main": [
+    [
+     {
+      "node": "Tratar Resposta (Transacao)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Ler Comentarios": {
+   "main": [
+    [
+     {
+      "node": "Tratar Resposta (Ler Coment)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Buscar p/ Comentario": {
+   "main": [
+    [
+     {
+      "node": "Preparar Comentario",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Preparar Comentario": {
+   "main": [
+    [
+     {
+      "node": "Pedido Encontrado p/ Coment?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Pedido Encontrado p/ Coment?": {
+   "main": [
+    [
+     {
+      "node": "Shopify - Salvar Comentario",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Pedido Não Encontrado (Comentário)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Salvar Comentario": {
+   "main": [
+    [
+     {
+      "node": "Tratar Resposta (Criar Coment)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Validar Endereço": {
+   "main": [
+    [
+     {
+      "node": "Endereço Completo?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Endereço Completo?": {
+   "main": [
+    [
+     {
+      "node": "Shopify - Buscar p/ Endereco",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Endereço Incompleto",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Buscar p/ Endereco": {
+   "main": [
+    [
+     {
+      "node": "Preparar Endereço",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Preparar Endereço": {
+   "main": [
+    [
+     {
+      "node": "Pedido Encontrado p/ Endereco?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Pedido Encontrado p/ Endereco?": {
+   "main": [
+    [
+     {
+      "node": "Shopify - Atualizar Endereco",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Pedido Não Encontrado (Endereço)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Atualizar Endereco": {
+   "main": [
+    [
+     {
+      "node": "Tratar Resposta (Atualizar)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true,
+  "callerPolicy": "any"
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

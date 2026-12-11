@@ -1,0 +1,187 @@
+{
+ "name": "L1 Tool - Consultar Cadastro",
+ "nodes": [
+  {
+   "id": "trigger",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "query"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "classificar",
+   "name": "Classificar Consulta",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    200,
+    0
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "\nconst q = $input.first().json.query || \"\";\nconst raw = String(q).trim();\nconst compact = raw.replace(/\\s+/g, ' ');\nconst lower = compact.toLowerCase();\nconst digits = compact.replace(/\\D/g, '');\n\nlet tipo = 'invalido';\nlet shopifyQuery = '';\n\nif (lower.includes('@')) {\n  tipo = 'email';\n  shopifyQuery = `email:${lower}`;\n} else if (digits.length >= 10 && digits.length <= 13) {\n  tipo = digits.length === 11 ? 'cpf_ou_telefone' : 'telefone';\n  shopifyQuery = `phone:${digits} OR tag:${digits}`;\n} else if (compact.length > 2) {\n  tipo = 'nome';\n  shopifyQuery = `name:${compact}`;\n}\n\nconst graphqlQuery = `query searchCustomers($q: String!) {\n  customers(first: 1, query: $q) {\n    edges {\n      node {\n        id\n        firstName\n        lastName\n        email\n        phone\n        numberOfOrders\n        defaultAddress {\n          id\n          address1\n          city\n          provinceCode\n          zip\n        }\n        addresses {\n          id\n          address1\n          city\n          provinceCode\n          zip\n        }\n      }\n    }\n  }\n}`;\n\nreturn [{\n  json: {\n    query_original: compact,\n    tipo: tipo,\n    shopify_query: shopifyQuery,\n    graphqlQuery: graphqlQuery,\n    variables: { q: shopifyQuery }\n  }\n}];\n"
+   }
+  },
+  {
+   "id": "if_valida",
+   "name": "Consulta Válida?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    400,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ $json.tipo }}",
+       "rightValue": "invalido",
+       "operator": {
+        "type": "string",
+        "operation": "notEquals"
+       }
+      }
+     ],
+     "combinator": "and"
+    }
+   }
+  },
+  {
+   "id": "shopify_req",
+   "name": "Shopify - Buscar Cliente",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.5,
+   "position": [
+    600,
+    -100
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "contentType": "json",
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ query: $json.graphqlQuery, variables: $json.variables }) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "formatar",
+   "name": "Formatar Cadastro Shopify",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    800,
+    -100
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "\nconst consulta = $('Classificar Consulta').first().json || {};\nconst response = $input.first().json.body ?? $input.first().json;\nconst edges = response?.data?.customers?.edges || [];\n\nconst estadosBloqueados = ['AC', 'AM', 'AP', 'PA', 'RO', 'RR', 'TO', 'AL', 'BA', 'CE', 'MA', 'PB', 'PE', 'PI', 'RN', 'SE'];\n\nif (!edges.length) {\n  return [{\n    json: {\n      status: 'nao_encontrado',\n      consulta: {\n        tipo: consulta.tipo || 'invalido',\n        original: consulta.query_original || '',\n        normalizado: consulta.shopify_query || ''\n      },\n      cadastro_encontrado: false,\n      bloqueio_regional: false,\n      mensagem: 'Cadastro não encontrado na Shopify.',\n      cliente: null,\n      enderecos: []\n    }\n  }];\n}\n\nconst customer = edges[0].node;\nconst defaultAddr = customer.defaultAddress || (customer.addresses && customer.addresses[0]) || {};\nconst uf = String(defaultAddr.provinceCode || '').trim().toUpperCase();\nconst bloqueioRegional = estadosBloqueados.includes(uf);\nconst nomeCompleto = `${customer.firstName || ''} ${customer.lastName || ''}`.trim();\n\nreturn [{\n  json: {\n    status: 'sucesso',\n    consulta: {\n      tipo: consulta.tipo,\n      original: consulta.query_original\n    },\n    cadastro_encontrado: true,\n    shopify_customer_id: String(customer.id || '').split('/').pop(),\n    email: String(customer.email || '').trim().toLowerCase(),\n    phone: String(customer.phone || '').replace(/\\D/g, ''),\n    first_name: String(customer.firstName || '').trim(),\n    last_name: String(customer.lastName || '').trim(),\n    customer_name: nomeCompleto,\n    customer_zipcode: String(defaultAddr.zip || '').replace(/\\D/g, ''),\n    customer_street: String(defaultAddr.address1 || '').trim(),\n    customer_city: String(defaultAddr.city || '').trim(),\n    customer_state: uf,\n    orders_count: customer.numberOfOrders || 0,\n    bloqueio_regional: bloqueioRegional ? 'true' : 'false',\n    region_source: 'cadastro_shopify'\n  }\n}];\n"
+   }
+  },
+  {
+   "id": "retorno_invalido",
+   "name": "Retorno Inválido",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    600,
+    100
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "\nconst consulta = $('Classificar Consulta').first().json || {};\nreturn [{\n  json: {\n    status: 'invalido',\n    consulta: {\n      tipo: consulta.tipo || 'invalido',\n      original: consulta.query_original || ''\n    },\n    cadastro_encontrado: false,\n    bloqueio_regional: false,\n    mensagem: 'Informe CPF, e-mail ou telefone para consultar o cadastro.'\n  }\n}];\n"
+   }
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Classificar Consulta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Classificar Consulta": {
+   "main": [
+    [
+     {
+      "node": "Consulta Válida?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Consulta Válida?": {
+   "main": [
+    [
+     {
+      "node": "Shopify - Buscar Cliente",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Retorno Inválido",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Buscar Cliente": {
+   "main": [
+    [
+     {
+      "node": "Formatar Cadastro Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

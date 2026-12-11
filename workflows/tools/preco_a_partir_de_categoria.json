@@ -1,0 +1,129 @@
+{
+ "name": "Shopify - Preço a Partir de Categoria",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "categoria"
+      }
+     ]
+    }
+   },
+   "id": "2ca00dcc-a93d-4748-a684-1e533dfc92ae",
+   "name": "Start",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst MAPA = {\n  'poltrona reclinavel': { productId: 'gid://shopify/Product/8430538784926', nome: 'Poltrona Reclinável' },\n  'poltrona reclinável': { productId: 'gid://shopify/Product/8430538784926', nome: 'Poltrona Reclinável' },\n  'poltrona cinema': { productId: 'gid://shopify/Product/8432549101726', nome: 'Poltrona Cinema' },\n  'sofa modular': { productId: 'gid://shopify/Product/8433522049182', nome: 'Sofá Modular' },\n  'sofá modular': { productId: 'gid://shopify/Product/8433522049182', nome: 'Sofá Modular' },\n  'cama estofada': { productId: 'gid://shopify/Product/8433489445022', nome: 'Cama Estofada' },\n  'area externa': { productId: 'gid://shopify/Product/8589785104542', nome: 'Área Externa' },\n  'área externa': { productId: 'gid://shopify/Product/8589785104542', nome: 'Área Externa' },\n  'garden': { productId: 'gid://shopify/Product/8589785104542', nome: 'Área Externa' },\n};\n\nconst input = $input.first().json || {};\nconst chave = (input.categoria || '').toString().trim().toLowerCase();\nconst match = MAPA[chave];\n\nif (!match) {\n  return [{ json: { erro: 'categoria não reconhecida', categorias_validas: [...new Set(Object.values(MAPA).map(m => m.nome))] } }];\n}\n\nreturn [{ json: { productId: match.productId, nomeExibicao: match.nome } }];\n"
+   },
+   "id": "addb5aa5-a86f-4a9c-b3e1-08b7d0371121",
+   "name": "Resolver Categoria",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    280,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://www.example-store.com/api/mcp",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Accept",
+       "value": "application/json, text/event-stream"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ jsonrpc: \"2.0\", id: 1, method: \"tools/call\", params: { name: \"get_product_details\", arguments: { product_id: $json.productId } } }) }}",
+    "options": {}
+   },
+   "id": "1052b5fd-a37c-4ecb-b192-4221e8c5b3a0",
+   "name": "Buscar Produto Shopify",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    560,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst resolved = $('Resolver Categoria').first().json;\nif (resolved.erro) {\n  return [{ json: resolved }];\n}\n\nconst input = $input.first().json || {};\nlet parsed;\ntry {\n  const raw = input.result && input.result.content && input.result.content[0] && input.result.content[0].text;\n  parsed = raw ? JSON.parse(raw) : null;\n} catch (e) {\n  return [{ json: { erro: 'falha ao parsear resposta da Shopify', detalhe: e.message } }];\n}\n\nconst priceMin = parsed && parsed.product && parsed.product.price_range && parsed.product.price_range.min;\nconst base = priceMin ? parseFloat(priceMin) : null;\nif (base === null || Number.isNaN(base)) {\n  return [{ json: { erro: 'produto sem price_range válido', productId: resolved.productId } }];\n}\n\nconst comDesconto = base * 0.9;\nconst formatado = comDesconto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });\n\nreturn [{\n  json: {\n    categoria: resolved.nomeExibicao,\n    preco_base: base,\n    preco_pix_10off: Math.round(comDesconto * 100) / 100,\n    preco_pix_10off_formatado: formatado,\n    moeda: (parsed.product.price_range.currency) || 'BRL',\n  },\n}];\n"
+   },
+   "id": "358686e6-6bac-4136-a06f-9a7935ac7694",
+   "name": "Calcular Preço Com Desconto",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    840,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Start": {
+   "main": [
+    [
+     {
+      "node": "Resolver Categoria",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Resolver Categoria": {
+   "main": [
+    [
+     {
+      "node": "Buscar Produto Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Produto Shopify": {
+   "main": [
+    [
+     {
+      "node": "Calcular Preço Com Desconto",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "callerPolicy": "any",
+  "availableInMCP": true,
+  "binaryMode": "separate",
+  "timeSavedMode": "fixed",
+  "errorWorkflow": "2nqO1HfsjVO1GoaK"
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

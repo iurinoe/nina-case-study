@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nina · Multi-Agent AI Sales & Support Assistant (Case Study)</title>
+  <meta name="description" content="Interactive case study of Nina, a multi-agent AI sales assistant built on n8n, OpenAI GPT-5, and GoHighLevel CRM.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🤖</text></svg>">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="brand-avatar">🤖</span>
+    <div class="brand-text">
+      <strong>Nina</strong>
+      <span class="muted desktop-only"> · Multi-Agent Sales Assistant on n8n</span>
+    </div>
+    <span class="badge-pill desktop-only" id="badgeCaseStudy">Case Study</span>
+  </div>
+
+  <nav class="tabs" id="tabs" aria-label="Views">
+    <button data-view="overview" class="tab-btn on" id="tabOverview">
+      <span class="tab-icon">📊</span>
+      <span class="tab-label">Overview & Impact</span>
+    </button>
+    <button data-view="map" class="tab-btn" id="tabMap">
+      <span class="tab-icon">🗺️</span>
+      <span class="tab-label">Architecture Map</span>
+    </button>
+    <button data-view="simulator" class="tab-btn" id="tabSimulator">
+      <span class="tab-icon">💬</span>
+      <span class="tab-label">Simulator</span>
+    </button>
+    <button data-view="canvas" class="tab-btn" id="tabCanvas">
+      <span class="tab-icon">🔍</span>
+      <span class="tab-label">Full n8n Canvas</span>
+    </button>
+  </nav>
+
+  <div class="top-actions">
+    <button id="tourBtn" class="btn-tour" title="Start 2-minute guided tour">
+      <span>🚀</span>
+      <span class="btn-text">Guided Tour</span>
+    </button>
+    
+    <div class="lang-switch" role="group" aria-label="Language selection">
+      <button id="langPt" class="lang-btn" type="button" aria-pressed="false">PT</button>
+      <button id="langEn" class="lang-btn on" type="button" aria-pressed="true">EN</button>
+      <button id="langIt" class="lang-btn" type="button" aria-pressed="false">IT</button>
+    </div>
+
+    <button id="themeBtn" class="ghost" title="Toggle light/dark mode" aria-label="Toggle theme">🌓</button>
+    <button id="panelToggle" class="ghost mobile-only" title="Toggle Details Panel" aria-label="Toggle details">📋</button>
+  </div>
+</header>
+
+<!-- Floating Guided Tour Banner (visible when tour is active) -->
+<div class="tour-banner" id="tourBanner" hidden>
+  <div class="tour-content">
+    <div class="tour-badge" id="tourStepBadge">Step 1 of 6</div>
+    <div class="tour-text-wrap">
+      <h3 id="tourTitle">Tour Step Title</h3>
+      <p id="tourDesc">Tour Step Description</p>
+    </div>
+  </div>
+  <div class="tour-nav">
+    <button id="tourPrev" class="tour-btn secondary" type="button">← Prev</button>
+    <button id="tourNext" class="tour-btn primary" type="button">Next →</button>
+    <button id="tourClose" class="tour-btn ghost" type="button" title="Exit Tour">✕</button>
+  </div>
+</div>
+
+<main class="layout" id="mainLayout">
+  <!-- VIEW 1: Overview & Business Impact (Recruiter Friendly) -->
+  <section class="overview-view" id="overviewView" aria-label="Executive Overview">
+    <div class="overview-container">
+      <div class="hero-block">
+        <div class="hero-badge" id="heroBadge">Autonomous E-Commerce Sales Agent</div>
+        <h1 id="heroTitle">Nina: Multi-Agent Sales & Support Architecture</h1>
+        <p class="hero-subtitle" id="heroSubtitle">
+          A multi-agent AI sales assistant that ran in production on WhatsApp for a furniture e-commerce store from July to October 2026, until the company changed its CRM setup. It has 10 specialized agents and 18 tool sub-workflows, and integrates WhatsApp, GoHighLevel CRM and Shopify.
+        </p>
+
+        <!-- KPI Metrics Grid -->
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-val">+20%</div>
+            <div class="metric-label" id="metricSales">Sales Uplift (reported)</div>
+            <div class="metric-sub" id="metricSalesSub">reported by the author, not independently audited</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val">-70%</div>
+            <div class="metric-label" id="metricResponse">Response Time</div>
+            <div class="metric-sub" id="metricResponseSub">reported by the author, not independently audited</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val">10</div>
+            <div class="metric-label" id="metricAgents">AI Agents</div>
+            <div class="metric-sub" id="metricAgentsSub">L0 Router, SDR, 5 Specialists, Upsell, Checkout, Support</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val">18</div>
+            <div class="metric-label" id="metricTools">Integrated Tools</div>
+            <div class="metric-sub" id="metricToolsSub">Shopify GraphQL, MCP, Drive CDN, Postcodes, Tracking</div>
+          </div>
+        </div>
+
+        <div class="hero-actions">
+          <button class="btn-primary" id="btnExploreMap">🗺️ Explore Architecture Map (42 Steps)</button>
+          <button class="btn-secondary" id="btnTrySimulator">💬 Try Customer Simulator</button>
+          <button class="btn-outline" id="btnStartTour">🚀 Start Guided Tour (2 min)</button>
+        </div>
+      </div>
+
+      <!-- Architectural Highlights Grid -->
+      <div class="highlights-section">
+        <h2 id="highlightsTitle">Engineering Highlights & Architectural Decisions</h2>
+        <div class="cards-grid">
+          <div class="highlight-card">
+            <div class="hl-icon">🏛️</div>
+            <h3 id="hl1Title">CRM as Single Source of Truth</h3>
+            <p id="hl1Desc">
+              GoHighLevel had no custom AI runtime. The conversation state is serialized as a JSON object inside CRM custom fields, read and updated every turn. n8n remains entirely stateless and easily restartable.
+            </p>
+          </div>
+          <div class="highlight-card">
+            <div class="hl-icon">🚦</div>
+            <h3 id="hl2Title">Deterministic Rules First, LLMs Second</h3>
+            <p id="hl2Desc">
+              A 12-second debounce collects bursts of user messages. The silent L0 router (gpt-5-nano) runs strict classification rules before routing, and redirect loops are hard-capped to 3 per message.
+            </p>
+          </div>
+          <div class="highlight-card">
+            <div class="hl-icon">🛡️</div>
+            <h3 id="hl3Title">Prices and Stock Come From Systems, Not the Model</h3>
+            <p id="hl3Desc">
+              Pricing, stock, freight and draft orders are fetched by tools from Shopify GraphQL, the store MCP endpoint and carrier APIs, and the prompts tell the agents to use them instead of guessing. This lowers the risk of wrong prices; it does not remove it.
+            </p>
+          </div>
+          <div class="highlight-card">
+            <div class="hl-icon">🤝</div>
+            <h3 id="hl4Title">Smooth Human Inactivity Handoff</h3>
+            <p id="hl4Desc">
+              If a customer goes quiet for 15 minutes during business hours (or 60 min at night), Nina automatically flags the contact and transfers the lead to human sales reps.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tech Stack Badges -->
+      <div class="stack-section">
+        <h3 id="stackTitle">Technology Stack & Integrations</h3>
+        <div class="stack-chips">
+          <span class="stack-badge"><strong>Orchestration:</strong> n8n</span>
+          <span class="stack-badge"><strong>Models:</strong> OpenAI gpt-5-nano (Router) & gpt-5-mini (Agents)</span>
+          <span class="stack-badge"><strong>CRM / Omnichannel:</strong> GoHighLevel (WhatsApp, Instagram, Webchat)</span>
+          <span class="stack-badge"><strong>E-Commerce:</strong> Shopify Admin GraphQL & REST API</span>
+          <span class="stack-badge"><strong>Checkout:</strong> Yampi & Shopify Draft Orders</span>
+          <span class="stack-badge"><strong>APIs:</strong> Meta Graph API, BrasilAPI, ViaCEP, Google Drive, Carrier APIs</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 2: Interactive Customer Simulator (Recruiter Game Changer) -->
+  <section class="simulator-view" id="simulatorView" aria-label="Customer Simulator" hidden>
+    <div class="simulator-container">
+      <div class="simulator-sidebar">
+        <h2 id="simScenariosTitle">Select Customer Journey Scenario</h2>
+        <p class="muted" id="simScenariosDesc">Click an illustrative scenario to see how the agents, state machine and tools handle it. The conversations are scripted examples, not real customer data.</p>
+        
+        <div class="scenario-list" id="scenarioList">
+          <!-- Populated by JavaScript -->
+        </div>
+
+        <div class="sim-meta-box">
+          <h4 id="simHowTitle">💡 How this works</h4>
+          <p id="simHowDesc">The conversations were written for this demo to mirror the real flow. Node activations and state changes follow the workflow design. They are not captured from production logs, and the prices shown are made up.</p>
+          <button class="btn-outline btn-sm" id="btnSimToMap">🗺️ View Selected Route in Architecture Map</button>
+        </div>
+      </div>
+
+      <!-- Mobile WhatsApp Phone Mockup -->
+      <div class="simulator-phone-wrap">
+        <div class="phone-frame">
+          <div class="phone-notch"></div>
+          <div class="wa-header">
+            <div class="wa-back">←</div>
+            <div class="wa-avatar">🤖</div>
+            <div class="wa-info">
+              <div class="wa-name">Nina · Atendimento</div>
+              <div class="wa-status" id="waStatus">online via WhatsApp</div>
+            </div>
+          </div>
+          <div class="wa-chat" id="waChat">
+            <!-- Chat messages dynamically rendered -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Execution Trace & State Machine Inspector -->
+      <div class="simulator-trace">
+        <div class="trace-header">
+          <h3 id="traceTitle">⚙️ Real-time Execution Trace</h3>
+          <span class="badge" id="traceStatusBadge">Success (200 OK)</span>
+        </div>
+
+        <div class="trace-section">
+          <div class="trace-label" id="traceActiveAgentLabel">Active AI Agent & Model</div>
+          <div class="trace-value" id="traceActiveAgent">L1. SDR (gpt-5-mini) → Handover to L2.3 Modular</div>
+        </div>
+
+        <div class="trace-section">
+          <div class="trace-label" id="traceToolsLabel">Tools & Sub-workflows Called</div>
+          <div class="trace-chips" id="traceTools">
+            <!-- Chips inserted dynamically -->
+          </div>
+        </div>
+
+        <div class="trace-section">
+          <div class="trace-label" id="traceStateLabel">CRM State Machine (estado_ia JSON)</div>
+          <pre class="code trace-code" id="traceStateCode"></pre>
+        </div>
+
+        <div class="trace-section">
+          <div class="trace-label" id="traceNotesLabel">Why it worked this way (Engineering Notes)</div>
+          <ul class="trace-list" id="traceNotesList"></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 3 & 4: Interactive Architecture Map & Raw Canvas -->
+  <section class="stage" id="stage" aria-label="Diagram Canvas">
+    <div class="viewport" id="viewport"><div class="world" id="world"></div></div>
+    
+    <div class="zoom" aria-label="Canvas zoom controls">
+      <button id="zin" aria-label="Zoom in">+</button>
+      <button id="zout" aria-label="Zoom out">−</button>
+      <button id="zfit" aria-label="Fit to screen">Fit</button>
+    </div>
+
+    <div class="crumb" id="crumb" hidden></div>
+    <div class="legend" id="legend" aria-label="Node color legend"></div>
+  </section>
+
+  <!-- Side Detail Panel for Map & Canvas nodes -->
+  <aside class="panel" id="panel" aria-live="polite"></aside>
+</main>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

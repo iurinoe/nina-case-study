@@ -1,0 +1,171 @@
+{
+ "name": "L2 Tool - Consulta Frete (Shopify)",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "cep"
+      },
+      {
+       "name": "valor_total"
+      },
+      {
+       "name": "skus_frete"
+      },
+      {
+       "name": "quantidade"
+      }
+     ]
+    }
+   },
+   "id": "bdeacd24-d504-4028-9f9b-2e2fb24b7efd",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "workflowId": {
+     "__slug": "sdr_consultar_cep",
+     "note": "sub-workflow in /workflows/tools"
+    },
+    "workflowInputs": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "cep": "={{ $json.cep }}"
+     },
+     "matchingColumns": [
+      "cep"
+     ],
+     "schema": [
+      {
+       "id": "cep",
+       "displayName": "cep",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "canBeUsedToMatch": true,
+       "type": "string"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "ca1689c2-f054-4497-aef0-14160daa5181",
+   "name": "Resolver UF via CEP",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.2,
+   "position": [
+    224,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ query: \"query { deliveryProfile(id: \\\"gid://shopify/DeliveryProfile/102196871326\\\") { profileLocationGroups { locationGroupZones(first: 20) { edges { node { zone { id name countries { provinces { code } } } methodDefinitions(first: 3) { edges { node { active rateProvider { __typename ... on DeliveryRateDefinition { price { amount currencyCode } } } } } } } } } } } }\" }) }}",
+    "options": {
+     "timeout": 30000
+    }
+   },
+   "id": "d3539811-e256-4faa-95a7-6234da0ccfdd",
+   "name": "Shopify - Buscar Zonas de Frete",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.5,
+   "position": [
+    448,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 3000,
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const input = $('Execute Workflow Trigger').first().json;\nconst uf = String($('Resolver UF via CEP').first().json.customer_state || '').toUpperCase();\nconst resp = $json.body || $json;\nconst groups = (resp.data && resp.data.deliveryProfile && resp.data.deliveryProfile.profileLocationGroups) || [];\nconst zones = [];\nfor (const g of groups) {\n  const edges = (g.locationGroupZones && g.locationGroupZones.edges) || [];\n  for (const e of edges) zones.push(e.node);\n}\n\n// Mapa de prazo por ID de zona -- MANTIDO MANUALMENTE. A API do Shopify nao expoe prazo de\n// transito pra taxas fixas (\"Frete Gratis\") -- so os ESTADOS de cada zona vem dinamicos da API\n// abaixo. Atualizar aqui sempre que o CEO mudar o prazo em Config > Frete no admin do Shopify.\nconst PRAZO_POR_ZONA = {\n  'gid://shopify/DeliveryZone/492805947550': { min: 3, max: 5 },\n  'gid://shopify/DeliveryZone/492806078622': { min: 5, max: 8 },\n  'gid://shopify/DeliveryZone/492806209694': { min: 5, max: 8 }\n};\n\nlet zoneMatch = null;\nfor (const z of zones) {\n  const countries = z.zone.countries || [];\n  let found = false;\n  for (const c of countries) {\n    const provinces = c.provinces || [];\n    for (const p of provinces) if (p.code === uf) found = true;\n  }\n  if (found) { zoneMatch = z; break; }\n}\n\nif (!zoneMatch) {\n  return [{ json: {\n    status: 'erro',\n    erro_tipo: 'regiao_nao_atendida',\n    bloqueio_regional: true,\n    mensagem: 'Região sem entrega direta pelo site.'\n  } }];\n}\n\nconst zoneId = zoneMatch.zone.id;\nconst prazo = PRAZO_POR_ZONA[zoneId];\nconst methodEdges = (zoneMatch.methodDefinitions && zoneMatch.methodDefinitions.edges) || [];\nconst methodNode = methodEdges.length ? methodEdges[0].node : {};\nconst rate = methodNode.rateProvider || {};\nconst valorFrete = rate.price ? Number(rate.price.amount) : 0;\nconst freteGratis = valorFrete === 0;\n\nif (!prazo) {\n  return [{ json: {\n    status: 'erro',\n    erro_tipo: 'prazo_nao_cadastrado',\n    zona_id: zoneId,\n    zona_nome: zoneMatch.zone.name,\n    mensagem: 'Zona ' + zoneMatch.zone.name + ' existe no Shopify mas nao tem prazo manual cadastrado nesta tool.'\n  } }];\n}\n\nconst prazoTexto = 'De ' + prazo.min + ' a ' + prazo.max + ' dias úteis';\nconst cepLimpo = String(input.cep || '').replace(/\\D/g, '');\n\nreturn [{ json: {\n  status: 'sucesso',\n  frete_valor: valorFrete,\n  frete_formatado: freteGratis ? 'Grátis' : ('R$ ' + valorFrete.toFixed(2)),\n  frete_prazo: prazoTexto,\n  frete_gratis: freteGratis,\n  zona_nome: zoneMatch.zone.name,\n  cep_limpo: cepLimpo\n} }];"
+   },
+   "id": "c5f41e64-a72e-4e26-9605-6c5cc9199e5f",
+   "name": "Calcular Frete (Zona Real Shopify)",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    672,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Resolver UF via CEP",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Resolver UF via CEP": {
+   "main": [
+    [
+     {
+      "node": "Shopify - Buscar Zonas de Frete",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Buscar Zonas de Frete": {
+   "main": [
+    [
+     {
+      "node": "Calcular Frete (Zona Real Shopify)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "availableInMCP": true,
+  "binaryMode": "separate",
+  "callerPolicy": "workflowsFromSameOwner",
+  "callerIds": "6TplQY5OOAPkbvAN"
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

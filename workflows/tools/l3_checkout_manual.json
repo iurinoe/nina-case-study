@@ -1,0 +1,69 @@
+{
+ "name": "L4 Tool - Checkout Manual",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "customer_zipcode"
+      },
+      {
+       "name": "skus_ids"
+      },
+      {
+       "name": "quantities"
+      },
+      {
+       "name": "coupon"
+      }
+     ]
+    }
+   },
+   "id": "63354437-c7c4-4f7c-8cf5-ed31e59e979e",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    80,
+    416
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst input = $('Execute Workflow Trigger').first().json || {};\n\nconst skusRaw = String(input.skus_ids || '').replace(/[\\[\\]\"']/g, '');\nconst quantitiesRaw = String(input.quantities || '1').replace(/[\\[\\]\"']/g, '');\nconst coupon = (input.coupon || '').toString().trim();\n\nconst skusList = skusRaw.split(/[,;]/).map(s => s.trim()).filter(Boolean);\nconst qtyList = quantitiesRaw.split(/[,;]/).map(s => parseInt(s.trim(), 10)).filter(n => Number.isFinite(n) && n > 0);\n\nif (skusList.length === 0) {\n  return [{ json: { status: 'erro', mensagem: 'Nenhum SKU/Variant ID informado para gerar o checkout.' } }];\n}\n\nconst itemsPart = skusList.map((variantId, i) => {\n  const qty = qtyList[i] || qtyList[0] || 1;\n  return `${variantId}:${qty}`;\n}).join(',');\n\nlet checkoutUrl = `https://www.example-store.com/cart/${itemsPart}`;\n\nconst params = [];\nif (coupon) params.push(`discount=${encodeURIComponent(coupon)}`);\nparams.push('utm_source=nina', 'utm_medium=whatsapp', 'utm_campaign=checkout_manual');\n\nif (params.length > 0) {\n  checkoutUrl += '?' + params.join('&');\n}\n\nreturn [{\n  json: {\n    status: 'sucesso',\n    payment_link: checkoutUrl,\n    link_de_recuperacao: checkoutUrl\n  }\n}];\n"
+   },
+   "id": "8e4b2824-5f41-4472-9fee-a03e877615a8",
+   "name": "Gerar Cart Permalink Shopify",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    304,
+    416
+   ]
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Gerar Cart Permalink Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

@@ -1,0 +1,549 @@
+{
+ "name": "L4 Tool - Consultar Dados",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "query"
+      }
+     ]
+    }
+   },
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    -2656,
+    288
+   ],
+   "id": "1c8963d0-e0af-4859-a481-5ace55138b92",
+   "name": "When Executed by Another Workflow"
+  },
+  {
+   "parameters": {
+    "jsCode": "const q = String($json.query || '').trim();\nconst numeric = q.replace(/\\D/g, '');\n\nlet tipo = 'invalido';\nif (q.includes('@')) tipo = 'email';\nelse if (numeric.length === 13 && numeric.startsWith('55')) tipo = 'telefone';\nelse if (numeric.length === 11) tipo = 'cpf';\nelse if (numeric.length === 8) tipo = 'cep';\nelse if (numeric.length === 14) tipo = 'cnpj';\n\nreturn [{ json: { query_original: q, busca_limpa: numeric, tipo } }];"
+   },
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -2432,
+    288
+   ],
+   "id": "8b00b6f7-a58b-472f-b82e-4743e87f0fbd",
+   "name": "Classificar Query"
+  },
+  {
+   "parameters": {
+    "rules": {
+     "values": [
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "leftValue": "={{ $json.tipo }}",
+          "rightValue": "cep",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          },
+          "id": "ad7093be-b1da-4b3e-80b9-1be70bdb4c92"
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "CEP"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "id": "b4db61e0-12e1-44fd-8d70-6b6561c9af13",
+          "leftValue": "={{ $json.tipo }}",
+          "rightValue": "cpf",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "CPF"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "id": "cnpj-route-id",
+          "leftValue": "={{ $json.tipo }}",
+          "rightValue": "cnpj",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "CNPJ"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "id": "8266f3ff-0146-40f3-84ba-33e2308282b0",
+          "leftValue": "={{ $json.tipo }}",
+          "rightValue": "email",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Email"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 3
+        },
+        "conditions": [
+         {
+          "id": "tel-route-id",
+          "leftValue": "={{ $json.tipo }}",
+          "rightValue": "telefone",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "Telefone"
+      }
+     ]
+    }
+   },
+   "type": "n8n-nodes-base.switch",
+   "typeVersion": 3.4,
+   "position": [
+    -2208,
+    256
+   ],
+   "id": "b3555be5-0995-4930-aa15-78ca4cccb4fe",
+   "name": "Roteador CEP x Cliente"
+  },
+  {
+   "parameters": {
+    "url": "={{ 'https://api.dooki.com.br/v2/acme/logistics/zipcode/' + $json.busca_limpa }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpCustomAuth",
+    "options": {}
+   },
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    -1984,
+    80
+   ],
+   "id": "ff0da37b-2d19-4271-97fe-0da26470c285",
+   "name": "Yampi - Buscar CEP",
+   "credentials": {
+    "httpCustomAuth": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "9a1b79b5-dd30-46ca-8d17-2b9215785dad",
+       "leftValue": "={{ $json.data?.zipcode }}",
+       "rightValue": "Is Not Empty",
+       "operator": {
+        "type": "string",
+        "operation": "notEmpty",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    -1808,
+    80
+   ],
+   "id": "ba23afc1-4a73-4c95-ad7d-d04d22826faf",
+   "name": "CEP Encontrado?"
+  },
+  {
+   "parameters": {
+    "assignments": {
+     "assignments": [
+      {
+       "id": "e0ac5e2e-e576-4cb6-af43-14b6ef9633d0",
+       "name": "status",
+       "value": "sucesso",
+       "type": "string"
+      },
+      {
+       "id": "40bdefc1-4a1c-496c-aa74-5bf28d2813f3",
+       "name": "tipo",
+       "value": "cep",
+       "type": "string"
+      },
+      {
+       "id": "c32e3785-0807-49b3-bf37-0f3d0159cd86",
+       "name": "cep",
+       "value": "={{ $json.data?.zipcode || '' }}",
+       "type": "string"
+      },
+      {
+       "id": "5938a134-1504-4177-8c01-7fd195bd0573",
+       "name": "rua",
+       "value": "={{ $json.data?.street || '' }}",
+       "type": "string"
+      },
+      {
+       "id": "191d852f-00ca-4445-9441-8ce274c948de",
+       "name": "bairro",
+       "value": "={{ $json.data?.neighborhood || '' }}",
+       "type": "string"
+      },
+      {
+       "id": "f6b9bb09-e649-45b0-94ef-9d0b8ed29934",
+       "name": "cidade",
+       "value": "={{ $json.data?.city || '' }}",
+       "type": "string"
+      },
+      {
+       "id": "b9775ab9-e6f4-4cf6-9d83-528bf57cf94e",
+       "name": "uf",
+       "value": "={{ $json.data?.uf || '' }}",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    -1536,
+    -16
+   ],
+   "id": "44e37f50-cb17-4517-8f47-6cd587c0315b",
+   "name": "Resposta CEP OK"
+  },
+  {
+   "parameters": {
+    "assignments": {
+     "assignments": [
+      {
+       "id": "4f1bb23b-66c0-41cf-92b0-a1231463b914",
+       "name": "status",
+       "value": "erro",
+       "type": "string"
+      },
+      {
+       "id": "74b9aaaa-bb5c-4c02-8652-83dfed4fc03d",
+       "name": "tipo",
+       "value": "cep",
+       "type": "string"
+      },
+      {
+       "id": "5dbb66b4-a768-48ba-97b4-5a62e849a7e9",
+       "name": "mensagem",
+       "value": "CEP inválido ou não encontrado.",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    -1536,
+    176
+   ],
+   "id": "8f368f29-e042-4cb0-a74d-8131b44b5eba",
+   "name": "Resposta CEP Erro"
+  },
+  {
+   "parameters": {
+    "assignments": {
+     "assignments": [
+      {
+       "id": "b24cf685-2ae0-475f-85e4-4c6e6abf3e3f",
+       "name": "status",
+       "value": "erro",
+       "type": "string"
+      },
+      {
+       "id": "03694fab-4d66-4f7d-8a82-047860255849",
+       "name": "mensagem",
+       "value": "Dado inválido, não parece ser um CPF, CEP ou E-mail válido.",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    -1984,
+    256
+   ],
+   "id": "bad4dc6c-7061-4f2a-948c-2e00e7c3db96",
+   "name": "Resposta Inválido"
+  },
+  {
+   "id": "shopify-buscar-cliente-l4",
+   "name": "Shopify - Buscar Cliente",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.5,
+   "position": [
+    -1984,
+    620
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ query: \"query($q: String!) { customers(first: 1, query: $q) { edges { node { id email phone firstName lastName defaultAddress { address1 address2 city provinceCode zip } } } } }\", variables: { q: $json.tipo === 'email' ? ('email:' + $json.query_original) : ('phone:+' + $json.busca_limpa) } }) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "id": "processar-resposta-shopify-cliente-l4",
+   "name": "Processar Resposta Shopify Cliente",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -1760,
+    620
+   ],
+   "parameters": {
+    "jsCode": "const resp = $json.body || $json;\nconst edges = (resp?.data?.customers?.edges) || [];\n\nif (edges.length === 0) {\n  return [{ json: { status: 'erro', tipo: 'cliente', mensagem: 'Cliente não encontrado na base.' } }];\n}\n\nconst c = edges[0].node;\nconst addr = c.defaultAddress || {};\nreturn [{\n  json: {\n    status: 'sucesso',\n    tipo: 'cliente',\n    id_cliente: c.id || '',\n    nome: [c.firstName, c.lastName].filter(Boolean).join(' '),\n    email: c.email || '',\n    telefone: c.phone || '',\n    endereco: addr.address1 ? {\n      cep: addr.zip || '',\n      rua: addr.address1 || '',\n      numero: '',\n      complemento: addr.address2 || '',\n      bairro: '',\n      cidade: addr.city || '',\n      uf: addr.provinceCode || ''\n    } : null\n  }\n}];"
+   }
+  },
+  {
+   "id": "resposta-cpf-cnpj-indisponivel-l4",
+   "name": "Resposta CPF/CNPJ Indisponível",
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    -1536,
+    750
+   ],
+   "parameters": {
+    "assignments": {
+     "assignments": [
+      {
+       "id": "cpf-indisp-1",
+       "name": "status",
+       "value": "erro",
+       "type": "string"
+      },
+      {
+       "id": "cpf-indisp-2",
+       "name": "tipo",
+       "value": "cliente",
+       "type": "string"
+      },
+      {
+       "id": "cpf-indisp-3",
+       "name": "mensagem",
+       "value": "Busca por CPF/CNPJ não está disponível — peça o e-mail ou telefone do cliente.",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {}
+   }
+  }
+ ],
+ "connections": {
+  "When Executed by Another Workflow": {
+   "main": [
+    [
+     {
+      "node": "Classificar Query",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Classificar Query": {
+   "main": [
+    [
+     {
+      "node": "Roteador CEP x Cliente",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Roteador CEP x Cliente": {
+   "main": [
+    [
+     {
+      "node": "Yampi - Buscar CEP",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Resposta CPF/CNPJ Indisponível",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Resposta CPF/CNPJ Indisponível",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Shopify - Buscar Cliente",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Shopify - Buscar Cliente",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Yampi - Buscar CEP": {
+   "main": [
+    [
+     {
+      "node": "CEP Encontrado?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "CEP Encontrado?": {
+   "main": [
+    [
+     {
+      "node": "Resposta CEP OK",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Resposta CEP Erro",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Buscar Cliente": {
+   "main": [
+    [
+     {
+      "node": "Processar Resposta Shopify Cliente",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

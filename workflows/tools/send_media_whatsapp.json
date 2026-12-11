@@ -1,0 +1,253 @@
+{
+ "name": "Nina - Send Media WhatsApp",
+ "nodes": [
+  {
+   "parameters": {
+    "inputSource": "passthrough"
+   },
+   "id": "7179553f-3661-4f6d-98df-14741105a565",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    0,
+    304
+   ]
+  },
+  {
+   "parameters": {
+    "url": "=https://services.leadconnectorhq.com/conversations/{{ $json.conversationId }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-07-28"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "d9193ecd-ae78-4fba-8654-2d48e30fbb83",
+   "name": "Get Conv Detail",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    288,
+    304
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const triggerData = $('Execute Workflow Trigger').first().json;\nconst raw = $input.first().json;\nconst map = raw.lastInboundWhatsappMap || (raw.conversation && raw.conversation.lastInboundWhatsappMap) || {};\nlet latestId = '1101224956416905';\nlet latestTs = 0;\nfor (const [phoneId, entry] of Object.entries(map)) {\n  for (const [key, val] of Object.entries(entry)) {\n    if (val && typeof val === 'object' && val.seconds && val.seconds > latestTs) {\n      latestTs = val.seconds;\n      latestId = phoneId;\n    }\n  }\n}\nconst attachmentUrl = triggerData.attachmentUrl || '';\n// FIX 2026-07-09: detectar PNG e video por extensao; mimeType/nome coerentes com o arquivo real\nconst isVideo = /\\.(mp4|mov|webm|m4v|avi|mkv)(\\?|$)/i.test(attachmentUrl);\nconst isPng = !isVideo && /\\.png(\\?|$)/i.test(attachmentUrl);\nconst mediaType = isVideo ? 'video' : 'image';\nconst mimeType = isVideo ? 'video/mp4' : (isPng ? 'image/png' : 'image/jpeg');\nconst fileName = isVideo ? 'produto.mp4' : (isPng ? 'produto.png' : 'produto.jpg');\nreturn [{\n  json: {\n    fromNumberId: latestId,\n    conversationId: triggerData.conversationId,\n    contactId: triggerData.contactId,\n    attachmentUrl: attachmentUrl,\n    caption: triggerData.caption || '',\n    mediaType: mediaType,\n    mimeType: mimeType,\n    fileName: fileName,\n    metaUploadUrl: 'https://graph.facebook.com/v21.0/' + latestId + '/media'\n  }\n}];"
+   },
+   "id": "971c8127-e455-40bb-8ffd-2205d77fb510",
+   "name": "Extract fromNumberId",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    560,
+    304
+   ]
+  },
+  {
+   "parameters": {
+    "url": "={{ $json.attachmentUrl }}",
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file"
+      }
+     }
+    }
+   },
+   "id": "cf77678d-c3d2-45a5-9e9b-f621ec771351",
+   "name": "Baixar Midia",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    848,
+    304
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Extract fromNumberId').item.json.metaUploadUrl }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "contentType": "multipart-form-data",
+    "bodyParameters": {
+     "parameters": [
+      {
+       "name": "messaging_product",
+       "value": "whatsapp"
+      },
+      {
+       "name": "type",
+       "value": "={{ $('Extract fromNumberId').item.json.mimeType }}"
+      },
+      {
+       "parameterType": "formBinaryData",
+       "name": "file",
+       "inputDataFieldName": "data"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "ec5e16c3-a1da-4a75-8d7e-00c338e1612b",
+   "name": "Upload Meta",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1120,
+    304
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const fromData = $('Extract fromNumberId').first().json;\nconst uploadResult = $input.first().json;\nreturn [{\n  json: {\n    sendBody: {\n      locationId: 'LOCATION_ID',\n      contactId: fromData.contactId,\n      type: 'WhatsApp',\n      message: '',\n      MessageType: 19,\n      whatsapp: {\n        type: 'media',\n        fromNumberId: fromData.fromNumberId,\n        toNumber: '',\n        media: {\n          id: uploadResult.id,\n          type: fromData.mediaType,\n          name: fromData.fileName || (fromData.mediaType === 'video' ? 'produto.mp4' : 'produto.jpg'),\n          caption: fromData.caption || '',\n          mimeType: fromData.mimeType\n        }\n      },\n      channel: 'whatsapp'\n    }\n  }\n}];"
+   },
+   "id": "7a1a02ac-f8b4-470f-9e90-267541d28410",
+   "name": "Prepare Send Body",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1408,
+    304
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://services.leadconnectorhq.com/conversations/messages",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-04-15"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ $json.sendBody }}",
+    "options": {}
+   },
+   "id": "0e21229a-dbb9-4383-aff0-9a4bd7224124",
+   "name": "Enviar GHL Midia",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1680,
+    304
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Get Conv Detail",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Get Conv Detail": {
+   "main": [
+    [
+     {
+      "node": "Extract fromNumberId",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Extract fromNumberId": {
+   "main": [
+    [
+     {
+      "node": "Baixar Midia",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Baixar Midia": {
+   "main": [
+    [
+     {
+      "node": "Upload Meta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Upload Meta": {
+   "main": [
+    [
+     {
+      "node": "Prepare Send Body",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare Send Body": {
+   "main": [
+    [
+     {
+      "node": "Enviar GHL Midia",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "availableInMCP": true,
+  "binaryMode": "separate",
+  "timeSavedMode": "fixed",
+  "errorWorkflow": "2nqO1HfsjVO1GoaK",
+  "callerPolicy": "workflowsFromSameOwner"
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

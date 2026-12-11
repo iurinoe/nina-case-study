@@ -1,0 +1,293 @@
+{
+  "title": "Nina: multi-agent sales assistant",
+  "intro": "A customer writes on WhatsApp, Instagram or webchat. GoHighLevel (the CRM) does not run custom AI agents natively, so n8n sits beside it: GoHighLevel fires a webhook for every inbound message, n8n rebuilds the conversation state from CRM custom fields, runs one of ten OpenAI agents, writes the state back, and sends the reply through the CRM API. Click any card.",
+  "stages": [
+    {"col": 0, "title": "1 · Inbound"},
+    {"col": 1, "title": "2 · State and guards"},
+    {"col": 2, "title": "3 · Routing"},
+    {"col": 3, "title": "4 · Agents"},
+    {"col": 4, "title": "5 · Tools (sub-workflows)"},
+    {"col": 5, "title": "5 · Tools (sub-workflows)"},
+    {"col": 6, "title": "6 · Output and loop"}
+  ],
+  "cards": [
+    {"id": "webhook", "col": 0, "row": 0, "kind": "trigger", "title": "Inbound webhook + debounce",
+     "subtitle": "GoHighLevel to n8n",
+     "nodes": ["Webhook GHL", "Debounce Wait"],
+     "next": ["load"],
+     "summary": "Every inbound customer message triggers a GoHighLevel workflow that POSTs the contact id and message to n8n. A 12-second wait collects messages that arrive in a burst.",
+     "points": [
+       "GoHighLevel had no native way to run a custom agent, so the integration is webhook in, API calls out.",
+       "The 12 s debounce means a customer who sends three short messages gets one answer, not three.",
+       "After the wait, only the newest execution is allowed to answer (checked later in Initialize State)."
+     ],
+     "why": "Without the debounce, WhatsApp users who type in bursts produced duplicate or contradictory replies."},
+
+    {"id": "load", "col": 0, "row": 1, "kind": "io", "title": "Load contact and history",
+     "subtitle": "CRM API reads",
+     "nodes": ["GHL Get Contact", "GHL Search Conversation", "If Has Conversation", "GHL Get Messages"],
+     "next": ["state"],
+     "summary": "Reads the contact (with custom fields and tags), finds the conversation, and pulls the last 100 messages.",
+     "points": [
+       "GET contact: custom fields carry the agent state and the human/active flag.",
+       "Search conversation, then fetch up to 100 messages for the chat history.",
+       "A brand-new contact with no conversation skips the message fetch."
+     ],
+     "why": "The CRM is the only source of truth. n8n keeps no database for the conversation itself."},
+
+    {"id": "state", "col": 1, "row": 0, "kind": "logic", "title": "State machine + guards",
+     "subtitle": "Initialize State, Check Stop",
+     "nodes": ["Initialize State", "Check Stop"],
+     "next": ["audio", "reengage"],
+     "summary": "Rebuilds the conversation state from CRM custom fields on every message, cleans the history, and decides whether this execution should answer at all.",
+     "points": [
+       "State is a JSON string stored in one contact custom field (nina_estado_ia). Each run reads it, the agents modify it, and it is written back at the end.",
+       "A second custom field (nina_status) switches the bot off when a human has taken over.",
+       "Guards: stop if status is human, stop if a newer message arrived (debounce), stop if the message was already answered (duplicate webhook delivery).",
+       "The history is filtered: CRM system events and marketing broadcasts are removed so agents do not mistake campaign messages for their own turns.",
+       "Typing a reset word clears the state, which was handy for testing in production."
+     ],
+     "why": "Several real bugs shaped these guards (duplicate webhook deliveries, broadcasts contaminating the history, a debounce race). Each fix is commented with its date in the code."},
+
+    {"id": "audio", "col": 1, "row": 1, "kind": "logic", "title": "Voice notes to text",
+     "subtitle": "Download, transcribe, replace",
+     "nodes": ["É Áudio?", "Baixar Áudio", "Transcrever", "Aplicar Transcrição"],
+     "next": ["switch"],
+     "summary": "If the customer sent an audio message, it is downloaded, transcribed with the OpenAI transcription endpoint, and the transcript replaces the message text before routing.",
+     "points": [
+       "Speech-to-text only, on incoming audio. There is no voice reply (no text-to-speech).",
+       "Language is fixed to Portuguese."
+     ],
+     "why": "Brazilian WhatsApp users send a lot of voice notes. Agents only ever see text."},
+
+    {"id": "reengage", "col": 1, "row": 2, "kind": "logic", "title": "Re-engagement tag cleanup",
+     "subtitle": "Remove the trigger tag",
+     "nodes": ["Tem Tag Reengajar?", "Remover Tag Reengajar Nina"],
+     "next": [],
+     "summary": "A recovery campaign (abandoned cart, denied payment) tags the contact so Nina answers the reply. Once the customer answers, the tag is removed so the contact does not get re-processed.",
+     "points": ["Runs in parallel with the main path and does not block the reply."],
+     "why": "Marketing broadcasts and the AI share the same conversation, so the tag is the handshake between them."},
+
+    {"id": "switch", "col": 2, "row": 1, "kind": "logic", "title": "Switch Agent",
+     "subtitle": "state.agente_atual",
+     "nodes": ["Switch Agent"],
+     "next": ["router", "sdr", "l21", "l22", "l23", "l24", "l3", "l4", "l5", "others"],
+     "summary": "One switch decides which agent answers, based on a single field in the state: agente_atual.",
+     "points": [
+       "13 outputs: router, SDR, four product specialists, accessories, checkout, support, and four institutional topics.",
+       "Agents hand over by setting agente_atual in their JSON output. The loop (see the output stage) comes back here.",
+       "The Bed specialist (L2.5) exists as a node with its own prompt but has no route in this version of the switch."
+     ],
+     "why": "Splitting by task kept each prompt focused. A single mega-prompt would have been slower and harder to debug."},
+
+    {"id": "router", "col": 2, "row": 0, "kind": "agent", "title": "L0 Router",
+     "subtitle": "gpt-5-nano, silent",
+     "nodes": ["L0. Router", "Model Router"],
+     "next": ["process"],
+     "agentKey": "L0. Router",
+     "summary": "A silent classifier. It never talks to the customer. It reads the message and the state and only returns JSON that sets the next agent and tags.",
+     "points": [
+       "Ordered rules: human handoff gate, ignore automatic system messages, detect reactivation templates (order status, abandoned cart, denied payment), site buttons, quiz entries, explicit catalog intent.",
+       "Cheapest model of the system, since it only classifies.",
+       "Output contract: valid JSON only, no free text."
+     ],
+     "why": "Deterministic rules first, language understanding second. Most routing is decided by the rule order, not by the model's mood."},
+
+    {"id": "sdr", "col": 3, "row": 0, "kind": "agent", "title": "L1 SDR",
+     "subtitle": "Qualification, region, FAQ",
+     "nodes": ["L1. SDR", "Model SDR"],
+     "next": ["process"],
+     "agentKey": "L1. SDR",
+     "summary": "First conversation. Qualifies the lead, validates the region (CEP, city, state), answers general questions, and routes to the right product specialist only after the region is known.",
+     "points": [
+       "Region matters because delivery and some models depend on the state.",
+       "Anti-loop rules: never ask again for data that is already in the state or history.",
+       "Social channels (Instagram, Facebook, TikTok) have their own redirect rules.",
+       "Showcase rule: text first, then image, then video, with a pause token between media."
+     ],
+     "why": "Getting the region early avoids selling something that cannot be delivered or that the customer cannot buy in their state."},
+
+    {"id": "l21", "col": 3, "row": 1, "kind": "agent", "title": "L2.1 Recliner chairs",
+     "subtitle": "Product specialist",
+     "nodes": ["L2.1. Reclinável", "Model L2.1"],
+     "next": ["process"],
+     "agentKey": "L2.1. Reclinável",
+     "summary": "Guided configuration of a recliner: model, upholstery, colour, system. Quotes price and shipping, shows real photos, and passes on to accessories.",
+     "points": [
+       "Largest prompt of the system (the product line has the most options).",
+       "Own technical-details tool so facts come from the catalog and not from the model's memory.",
+       "Real-photo gate: if the customer asks for real photos, the photo tool runs before anything else."
+     ],
+     "why": "Specialists keep the catalog rules (what combines with what) out of the generic agents."},
+
+    {"id": "l22", "col": 3, "row": 2, "kind": "agent", "title": "L2.2 Cinema armchairs",
+     "subtitle": "Product specialist",
+     "nodes": ["L2.2. Cinema", "Model L2.2"],
+     "next": ["process"],
+     "agentKey": "L2.2. Cinema",
+     "summary": "Same pattern as L2.1 for the cinema line: configuration, stock check, shipping and real photos.",
+     "points": [],
+     "why": "One prompt per product family, shared tools."},
+
+    {"id": "l23", "col": 3, "row": 3, "kind": "agent", "title": "L2.3 Modular sofas",
+     "subtitle": "Product specialist",
+     "nodes": ["L2.3. Modular", "Model L2.3"],
+     "next": ["process"],
+     "agentKey": "L2.3. Modular",
+     "summary": "Modular sofa configurator: number of seats and arms, size, system and upholstery, then price and shipping.",
+     "points": ["Tracks totals such as seats and arms in the state to price the combination."],
+     "why": "Modular products are combinatorial, so the agent walks the customer through the options one at a time."},
+
+    {"id": "l24", "col": 3, "row": 4, "kind": "agent", "title": "L2.4 Outdoor line",
+     "subtitle": "Product specialist",
+     "nodes": ["L2.4. Garden", "Model L2.4"],
+     "next": ["process"],
+     "agentKey": "L2.4. Garden",
+     "summary": "Specialist for the outdoor furniture line.",
+     "points": [],
+     "why": "Same pattern, separate catalog rules."},
+
+    {"id": "l25", "col": 3, "row": 5, "kind": "agent", "title": "L2.5 Beds",
+     "subtitle": "Product specialist (not routed here)",
+     "nodes": ["L2.5. Cama", "Model L2.5"],
+     "next": [],
+     "agentKey": "L2.5. Cama",
+     "summary": "Bed specialist. The node and prompt exist in the export, but the Switch has no rule for it and it has no output to the next step, so it was not active in this version.",
+     "points": [],
+     "why": "Left visible on purpose: this is how the workflow was exported."},
+
+    {"id": "l3", "col": 3, "row": 6, "kind": "agent", "title": "L3 Accessories and upsell",
+     "subtitle": "Add-ons after the main product",
+     "nodes": ["L3. Acessórios", "Model L2.0"],
+     "next": ["process"],
+     "agentKey": "L3. Acessórios",
+     "summary": "After the main product is chosen, offers only accessories that fit it, checks stock for each, and saves the chosen ones into fixed slots in the state.",
+     "points": [
+       "Only offers compatible accessories (it reads the main product from the state first).",
+       "Anti-loop upsell gate: it offers once, then moves on.",
+       "Returns to the specialist if the main product changes."
+     ],
+     "why": "Upsell is a separate step so it never blocks the sale."},
+
+    {"id": "l4", "col": 3, "row": 7, "kind": "agent", "title": "L4 Checkout",
+     "subtitle": "Quick or assisted checkout",
+     "nodes": ["L4. Checkout", "Model Checkout"],
+     "next": ["process"],
+     "agentKey": "L4. Checkout",
+     "summary": "Closes the sale. The customer chooses quick mode (cart link) or assisted mode (the agent collects data and creates a draft order), and receives the payment link.",
+     "points": [
+       "Hard gate: the checkout tools cannot run until the customer has explicitly chosen the mode in this session.",
+       "Customer lookup, shipping, installment simulation and link regeneration are separate tools.",
+       "Anti-loop: when mode, postcode and product are known, it calls the tool and sends the link instead of reconfirming."
+     ],
+     "why": "The most expensive mistakes (wrong price, wrong address) happen here, so it is the most constrained agent."},
+
+    {"id": "l5", "col": 3, "row": 8, "kind": "agent", "title": "L5 After-sales support",
+     "subtitle": "Orders, tracking, handoff",
+     "nodes": ["L5. Suporte", "Model Suporte"],
+     "next": ["process"],
+     "agentKey": "L5. Suporte",
+     "summary": "Looks up orders and tracking, answers from the FAQ, and hands over to the human team when it cannot resolve or the customer asks.",
+     "points": [
+       "Cannot promise things the company controls (delivery dates, releasing orders, calling the carrier).",
+       "Silent handoff: empty message plus a flow trigger, so the human takes over without an awkward bot message.",
+       "Lowest reasoning effort of the specialists, since the work is mostly lookups."
+     ],
+     "why": "Support quality is mostly about not over-promising."},
+
+    {"id": "others", "col": 3, "row": 9, "kind": "code", "title": "Institutional topics",
+     "subtitle": "Marketing, HR, supplier, marketplace",
+     "nodes": ["Outros Responder"],
+     "next": ["payload"],
+     "summary": "No AI call. Fixed answers for off-topic requests (influencer partnerships, job applications, suppliers, marketplace listings), then handoff.",
+     "points": ["Canned text with the right contact channel, a tag for reporting, and the human flag."],
+     "why": "These requests do not need a model, so they cost nothing and are always consistent."},
+
+    {"id": "process", "col": 6, "row": 0, "kind": "code", "title": "Process agent output",
+     "subtitle": "Parse JSON, apply actions",
+     "nodes": ["Process Agent Output"],
+     "next": ["loop"],
+     "summary": "Parses what the agent returned, applies its actions to the state (set field, unset field, add tag, flow triggers), and collects messages and media into one outbound list.",
+     "points": [
+       "Resilient parser: strips code fences, extracts JSON from noisy text, and falls back to clean text. It never leaks broken JSON to the customer.",
+       "Detects a hand-over when agente_atual changes, and counts loops.",
+       "Human-request and institutional topics set the human flag."
+     ],
+     "why": "LLM output is untrusted input. This node is the contract between the model and the rest of the system."},
+
+    {"id": "loop", "col": 6, "row": 1, "kind": "logic", "title": "Loop decision",
+     "subtitle": "Redirect or finish",
+     "nodes": ["Loop Decision"],
+     "next": ["switch", "payload"],
+     "summary": "If an agent handed over to another one, the flow goes back to the switch so the new agent answers in the same turn. Otherwise it moves to sending.",
+     "points": ["Hard cap of 3 redirects per message, so two agents can never ping-pong forever."],
+     "why": "The customer sees one coherent answer even when three agents worked on it."},
+
+    {"id": "payload", "col": 6, "row": 2, "kind": "code", "title": "Prepare CRM payload",
+     "subtitle": "State, tags, channel",
+     "nodes": ["Prepare GHL Payload", "Update GHL Contact", "If Has Tags", "Add GHL Tags", "If Has Messages"],
+     "next": ["bubbles"],
+     "summary": "Writes the new state back to the contact custom field, adds tags, detects the channel to reply on, and guarantees there is always a reply.",
+     "points": [
+       "State serialized back into the custom field (runtime-only keys are dropped).",
+       "Channel is detected from the last inbound message (WhatsApp, Instagram, Facebook, SMS, email, webchat) and used for the reply.",
+       "Anti-silence net: if an active turn would end with no message, a short fallback is sent."
+     ],
+     "why": "Persisting the state after every turn is what makes the conversation resumable across messages."},
+
+    {"id": "bubbles", "col": 6, "row": 3, "kind": "code", "title": "Split into bubbles",
+     "subtitle": "One item per message or media",
+     "nodes": ["Split Bubbles", "Loop Bubbles In Order"],
+     "next": ["media", "send"],
+     "summary": "Splits the reply into separate chat bubbles (text, image, video) and sends them in order, one by one.",
+     "points": ["Image URLs are normalized to JPG through an image proxy so the channel accepts them."],
+     "why": "Sending in order keeps the showcase pattern (text, image, video) readable on the customer's phone."},
+
+    {"id": "media", "col": 6, "row": 4, "kind": "io", "title": "Media branch",
+     "subtitle": "Native WhatsApp media",
+     "nodes": ["É mídia?", "Code in JavaScript", "Call 'Nina - Send Media WhatsApp'"],
+     "next": ["send"],
+     "tool": "send_media_whatsapp",
+     "summary": "Media items go through a sub-workflow that uploads the file to Meta and sends it as native media, so the customer receives a real WhatsApp attachment instead of a link.",
+     "points": ["Per-item mode, so every image is sent (an early version sent only the first one)."],
+     "why": "Native media looks better and loads faster than a link."},
+
+    {"id": "send", "col": 6, "row": 5, "kind": "io", "title": "Send message + first-response ping",
+     "subtitle": "CRM API and dashboard webhook",
+     "nodes": ["Send GHL Message", "Webhook First Response Nina"],
+     "next": [],
+     "summary": "Posts the text or attachment to the CRM conversation on the right channel, then pings the sales dashboard with the first AI response time.",
+     "points": ["The ping tells the sales dashboard that the AI answered, which is what the first-response-time metric is built from."],
+     "why": "Response time was one of the metrics the project aimed at, so it is recorded at the moment of sending."},
+
+    {"id": "inactivity", "col": 6, "row": 6, "kind": "io", "title": "Inactivity check",
+     "subtitle": "Hand over cold chats",
+     "nodes": ["Agendar Checagem Inatividade?", "Chamar Checar Inatividade 15min"],
+     "next": [],
+     "tool": "checar_inatividade",
+     "summary": "After Nina replies, a sub-workflow waits (15 min by day, 60 min at night). If the customer has not answered, the contact goes to human lead distribution.",
+     "points": ["Skipped when the contact is already marked as human."],
+     "why": "A lead that goes quiet after an AI reply should reach a salesperson, not die in the bot."}
+  ],
+
+  "tools": {
+    "sdr_consultar_cep": {"col": 4, "row": 0, "title": "Postcode lookup", "apis": ["BrasilAPI", "ViaCEP (fallback)"], "summary": "Validates a Brazilian postcode and returns street, city and state. BrasilAPI first, ViaCEP as fallback, with a normalized output.", "kind": "api"},
+    "sdr_consultar_cadastro": {"col": 4, "row": 1, "title": "Customer lookup (SDR)", "apis": ["Shopify Admin GraphQL"], "summary": "Classifies the query (phone, email, tax id) and looks up an existing customer so the SDR can greet returning buyers.", "kind": "api"},
+    "preco_a_partir_de_categoria": {"col": 4, "row": 2, "title": "Starting price by category", "apis": ["Shopify storefront MCP endpoint (/api/mcp)"], "summary": "Resolves a category and calls the store's MCP endpoint to find the product, then computes the 'from' price with the current discount.", "kind": "mcp"},
+    "l2_detalhes_produto": {"col": 4, "row": 3, "title": "Product details and campaigns", "apis": ["Embedded knowledge base"], "summary": "Returns a section of product knowledge (or the current campaign) by category. The same workflow serves several tool nodes (details per product family, checkout details, current campaign). The embedded catalog data is omitted from this export.", "kind": "knowledge"},
+    "l2_consulta_preco_estoque": {"col": 4, "row": 4, "title": "Price and stock", "apis": ["Embedded price table", "n8n Data Table"], "summary": "Resolves a SKU from model, upholstery and colour, then applies the live price kept in a Data Table. The embedded table is omitted from this export.", "kind": "knowledge"},
+    "l2_frete_shopify": {"col": 4, "row": 5, "title": "Shipping quote (zones)", "apis": ["Shopify Admin GraphQL", "Postcode sub-workflow"], "summary": "Resolves the state from the postcode, reads the real Shopify delivery zones and rates, and adds the transit time per zone (kept by hand, because the API does not expose it).", "kind": "api"},
+    "frete_yampi": {"col": 4, "row": 6, "title": "Shipping and production time", "apis": ["Pure code"], "summary": "Computes the free-shipping rule and the delivery estimate: production time per product type plus transit time per region.", "kind": "code"},
+    "l2_fotos_reais": {"col": 4, "row": 7, "title": "Real product photos", "apis": ["Google Drive API", "Shopify Files (staged upload)", "n8n Data Table (cache)"], "summary": "Finds the real photo for a model, upholstery and colour in a Drive folder tree, uploads it to the store's file CDN, caches the URL, and returns it. Retries while the CDN processes the image.", "kind": "api"},
+    "l3_consultar_dados": {"col": 4, "row": 8, "title": "Postcode or customer lookup (checkout)", "apis": ["Logistics API (postcode)", "Shopify Admin GraphQL"], "summary": "Classifies the query as postcode or customer data and answers each with the right API, including clear messages for not-found cases.", "kind": "api"},
+    "l3_checkout_manual": {"col": 5, "row": 0, "title": "Quick checkout link", "apis": ["Shopify cart permalink"], "summary": "Builds a cart link from SKU ids, quantities, coupon and postcode. The customer pays on the store.", "kind": "code"},
+    "l3_checkout_assistido": {"col": 5, "row": 1, "title": "Assisted checkout (draft order)", "apis": ["Shopify Admin REST (draft orders)"], "summary": "Builds a draft order with the customer, address and items, applies only known campaign coupons, and returns the invoice URL.", "kind": "api"},
+    "l3_simular_parcelamento": {"col": 5, "row": 2, "title": "Installment simulation", "apis": ["Pure code"], "summary": "Calculates the installment options for a total amount.", "kind": "code"},
+    "l3_atualizar_link": {"col": 5, "row": 3, "title": "Update payment link", "apis": ["Shopify cart permalink"], "summary": "Regenerates the cart link when items, quantities or the coupon change.", "kind": "code"},
+    "l5_shopify_manager": {"col": 5, "row": 4, "title": "Orders (REST)", "apis": ["Shopify Admin REST"], "summary": "Search an order by number, read its details and fulfillments. One workflow, a switch on the requested action.", "kind": "api"},
+    "l5_yampi_manager": {"col": 5, "row": 5, "title": "Order manager (GraphQL)", "apis": ["Shopify Admin GraphQL"], "summary": "Search orders, read history and payment transaction, read and write order notes, and update the shipping address. The file name keeps the old platform name from a migration; it now talks to Shopify.", "kind": "api"},
+    "l5_rastreio_unificado": {"col": 5, "row": 6, "title": "Unified tracking", "apis": ["Carrier APIs (two carriers)", "Token relay"], "summary": "Takes a carrier and a tracking code and returns one normalized status. One carrier needs a cached token through a small relay, the other has a direct API.", "kind": "api"},
+    "send_media_whatsapp": {"col": 5, "row": 7, "title": "Send native media", "apis": ["CRM API", "Meta Graph API"], "summary": "Downloads the file, uploads it to Meta, and sends it into the conversation as native WhatsApp media.", "kind": "api"},
+    "checar_inatividade": {"col": 5, "row": 8, "title": "Inactivity and human handoff", "apis": ["CRM API"], "summary": "Waits, checks whether the customer answered, and if not marks the contact as human and enrolls it in lead distribution. A parallel branch assigns the contact and the open opportunity to the human who answered.", "kind": "api"}
+  }
+}

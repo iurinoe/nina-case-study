@@ -1,0 +1,716 @@
+{
+ "name": "Nina - Checar Inatividade (15min dia / 60min noite)",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "contactId"
+      },
+      {
+       "name": "conversationId"
+      },
+      {
+       "name": "triggeredAt"
+      }
+     ]
+    }
+   },
+   "id": "4cd715b9-0c54-45c2-9d0f-2ad3c944ee3b",
+   "name": "Trigger: Verificar Inatividade",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    64
+   ]
+  },
+  {
+   "parameters": {
+    "amount": "={{ $json.waitMinutes }}",
+    "unit": "minutes"
+   },
+   "id": "b1276a63-683e-4b4b-9eb7-e2459d4a941e",
+   "name": "Aguardar 15 min",
+   "type": "n8n-nodes-base.wait",
+   "typeVersion": 1.1,
+   "position": [
+    448,
+    -80
+   ],
+   "webhookId": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "parameters": {
+    "url": "={{ \"https://services.leadconnectorhq.com/conversations/\" + $(\"Trigger: Verificar Inatividade\").item.json.conversationId + \"/messages?limit=20\" }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-07-28"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "dcbfa08c-35e9-4e43-b964-be5334a53d83",
+   "name": "Buscar Mensagens GHL",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    672,
+    -80
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const triggeredAt = new Date($('Trigger: Verificar Inatividade').item.json.triggeredAt);\nconst contactId = $('Trigger: Verificar Inatividade').item.json.contactId;\n\nconst res = $input.first().json || {};\nlet msgs = [];\nif (Array.isArray(res.messages)) msgs = res.messages;\nelse if (res.messages && Array.isArray(res.messages.messages)) msgs = res.messages.messages;\nelse if (Array.isArray(res)) msgs = res;\n\nconst clienteRespondeu = msgs.some(m => m.direction === 'inbound' && new Date(m.dateAdded) > triggeredAt);\n\nreturn [{ json: { clienteRespondeu, contactId } }];"
+   },
+   "id": "1e805588-dd40-48ca-a14f-d304fa780c56",
+   "name": "Verificar Resposta do Cliente",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    896,
+    -80
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ $json.clienteRespondeu }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true"
+       },
+       "rightValue": "",
+       "id": "b31a51c2-03de-4c66-9440-3769c15d0996"
+      }
+     ],
+     "combinator": "and"
+    },
+    "looseTypeValidation": true,
+    "options": {}
+   },
+   "id": "cb4d744f-4498-431d-a48a-ff38034e39b6",
+   "name": "Cliente Respondeu?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1120,
+    -80
+   ]
+  },
+  {
+   "parameters": {
+    "method": "PUT",
+    "url": "={{ \"https://services.leadconnectorhq.com/contacts/\" + $json.contactId }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-07-28"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ { \"customFields\": [ { \"id\": \"ID_01\", \"value\": \"humano\" } ] } }}",
+    "options": {}
+   },
+   "id": "2f7793b4-1d1a-4049-a303-fda9c621483b",
+   "name": "Marcar nina_status Humano",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    1344,
+    -64
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ \"https://services.leadconnectorhq.com/contacts/\" + $(\"Verificar Resposta do Cliente\").item.json.contactId + \"/workflow/GHL_WORKFLOW_ID\" }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-07-28"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "fc51169a-6717-48db-a52e-21b6d9b6c230",
+   "name": "Inscrever em Distribuição de Leads",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    1568,
+    -64
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const now = new Date();\nconst spStr = now.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo', hour12: false });\nconst hour = new Date(spStr).getHours();\nconst isNight = (hour >= 23 || hour < 7);\nconst waitMinutes = isNight ? 60 : 15;\nreturn [{ json: { ...$input.item.json, waitMinutes, _debugHourSP: hour, _debugIsNight: isNight } }];"
+   },
+   "id": "calc-wait-minutes-ms8tanvo",
+   "name": "Calcular Tempo de Espera",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    224,
+    -80
+   ]
+  },
+  {
+   "parameters": {
+    "amount": 90
+   },
+   "id": "bd07bd47-e26e-467e-8f5c-9942b31dc997",
+   "name": "Aguardar Checagem Rápida",
+   "type": "n8n-nodes-base.wait",
+   "typeVersion": 1.1,
+   "position": [
+    224,
+    192
+   ],
+   "webhookId": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "parameters": {
+    "url": "={{ \"https://services.leadconnectorhq.com/conversations/\" + $(\"Trigger: Verificar Inatividade\").item.json.conversationId + \"/messages?limit=20\" }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-07-28"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "e24d1ecb-e74e-4c13-beb9-9dc9ca80fda7",
+   "name": "Buscar Mensagens (Checagem Rápida)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    448,
+    192
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const contactId = $('Trigger: Verificar Inatividade').item.json.contactId;\nconst res = $input.first().json || {};\nlet msgs = [];\nif (Array.isArray(res.messages)) msgs = res.messages;\nelse if (res.messages && Array.isArray(res.messages.messages)) msgs = res.messages.messages;\nelse if (Array.isArray(res)) msgs = res;\n\nconst humanMsg = msgs.find(m => m.direction === 'outbound' && m.userId);\nreturn [{ json: { contactId, humanUserId: humanMsg ? humanMsg.userId : null } }];"
+   },
+   "id": "80d10af6-f7d2-4a0d-b063-b9f71924a5b2",
+   "name": "Detectar Mensagem Humana",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    672,
+    192
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ !!$json.humanUserId }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true"
+       },
+       "rightValue": "",
+       "id": "hr-cond-0001"
+      }
+     ],
+     "combinator": "and"
+    },
+    "looseTypeValidation": true,
+    "options": {}
+   },
+   "id": "9a9c3407-e668-4b90-b16a-abc5b1aa20bc",
+   "name": "Humano Respondeu?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    896,
+    192
+   ]
+  },
+  {
+   "parameters": {
+    "url": "={{ \"https://services.leadconnectorhq.com/contacts/\" + $json.contactId }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-07-28"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "ced712f7-bed8-4f3b-86d5-ced443e96a23",
+   "name": "GHL Get Contact (Checagem Rápida)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    1120,
+    176
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ !$json.contact.assignedTo }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true"
+       },
+       "rightValue": "",
+       "id": "csd-cond-0001"
+      }
+     ],
+     "combinator": "and"
+    },
+    "looseTypeValidation": true,
+    "options": {}
+   },
+   "id": "6ae93333-cd3a-4f9b-bb36-031346a62b1b",
+   "name": "Contato Sem Dono?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1344,
+    176
+   ]
+  },
+  {
+   "parameters": {
+    "method": "PUT",
+    "url": "={{ \"https://services.leadconnectorhq.com/contacts/\" + $('Detectar Mensagem Humana').item.json.contactId }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-07-28"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ { \"assignedTo\": $('Detectar Mensagem Humana').item.json.humanUserId, \"customFields\": [ { \"id\": \"ID_01\", \"value\": \"humano\" } ] } }}",
+    "options": {}
+   },
+   "id": "bf324a3c-6448-41a4-adbf-b6230c0ce1c1",
+   "name": "Atribuir Contato ao Humano",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    1568,
+    160
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "url": "={{ \"https://services.leadconnectorhq.com/opportunities/search?location_id=LOCATION_ID&contact_id=\" + $('Detectar Mensagem Humana').item.json.contactId + \"&status=all\" }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-07-28"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "73158864-1fd6-4b40-8905-a5ebaacbbbb5",
+   "name": "Buscar Oportunidade Aberta",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    1792,
+    160
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const res = $input.first().json || {};\nconst opps = res.opportunities || res.data || [];\nconst open = opps.find(o => o.status === 'open') || opps[0];\nreturn [{ json: { opportunityId: open ? open.id : null, humanUserId: $('Detectar Mensagem Humana').item.json.humanUserId } }];"
+   },
+   "id": "b3151b3d-e045-4b38-9587-be00727bac2a",
+   "name": "Extrair Oportunidade Aberta",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2016,
+    160
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ !!$json.opportunityId }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true"
+       },
+       "rightValue": "",
+       "id": "ao-cond-0001"
+      }
+     ],
+     "combinator": "and"
+    },
+    "looseTypeValidation": true,
+    "options": {}
+   },
+   "id": "15cd5c21-e820-447c-9ff0-0b140d9dc9be",
+   "name": "Achou Oportunidade?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    2240,
+    160
+   ]
+  },
+  {
+   "parameters": {
+    "method": "PUT",
+    "url": "={{ \"https://services.leadconnectorhq.com/opportunities/\" + $json.opportunityId }}",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Version",
+       "value": "2021-07-28"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ { \"assignedTo\": $json.humanUserId } }}",
+    "options": {}
+   },
+   "id": "c52f0568-11e4-43f3-93a0-cef5835a9eb9",
+   "name": "Atribuir Oportunidade ao Humano",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    2464,
+    144
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "Trigger: Verificar Inatividade": {
+   "main": [
+    [
+     {
+      "node": "Calcular Tempo de Espera",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Aguardar Checagem Rápida",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Aguardar 15 min": {
+   "main": [
+    [
+     {
+      "node": "Buscar Mensagens GHL",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Mensagens GHL": {
+   "main": [
+    [
+     {
+      "node": "Verificar Resposta do Cliente",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Verificar Resposta do Cliente": {
+   "main": [
+    [
+     {
+      "node": "Cliente Respondeu?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Cliente Respondeu?": {
+   "main": [
+    [],
+    [
+     {
+      "node": "Marcar nina_status Humano",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Marcar nina_status Humano": {
+   "main": [
+    [
+     {
+      "node": "Inscrever em Distribuição de Leads",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Calcular Tempo de Espera": {
+   "main": [
+    [
+     {
+      "node": "Aguardar 15 min",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Aguardar Checagem Rápida": {
+   "main": [
+    [
+     {
+      "node": "Buscar Mensagens (Checagem Rápida)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Mensagens (Checagem Rápida)": {
+   "main": [
+    [
+     {
+      "node": "Detectar Mensagem Humana",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Detectar Mensagem Humana": {
+   "main": [
+    [
+     {
+      "node": "Humano Respondeu?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Humano Respondeu?": {
+   "main": [
+    [
+     {
+      "node": "GHL Get Contact (Checagem Rápida)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "GHL Get Contact (Checagem Rápida)": {
+   "main": [
+    [
+     {
+      "node": "Contato Sem Dono?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Contato Sem Dono?": {
+   "main": [
+    [
+     {
+      "node": "Atribuir Contato ao Humano",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Atribuir Contato ao Humano": {
+   "main": [
+    [
+     {
+      "node": "Buscar Oportunidade Aberta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Oportunidade Aberta": {
+   "main": [
+    [
+     {
+      "node": "Extrair Oportunidade Aberta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Extrair Oportunidade Aberta": {
+   "main": [
+    [
+     {
+      "node": "Achou Oportunidade?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Achou Oportunidade?": {
+   "main": [
+    [
+     {
+      "node": "Atribuir Oportunidade ao Humano",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "availableInMCP": true,
+  "binaryMode": "separate",
+  "timeSavedMode": "fixed",
+  "errorWorkflow": "2nqO1HfsjVO1GoaK",
+  "callerPolicy": "workflowsFromSameOwner"
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

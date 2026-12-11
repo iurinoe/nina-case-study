@@ -1,0 +1,188 @@
+{
+ "name": "L1 Tool - Consulta Frete",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "cep"
+      }
+     ]
+    }
+   },
+   "id": "42775328-c983-44df-9315-0ff5d2fdd293",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    144,
+    1456
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "let rawCep = $input.item.json.cep || '';\nlet cleanCep = String(rawCep).replace(/\\D/g, '');\nreturn [{ json: { cep: cleanCep } }];"
+   },
+   "id": "d2440403-e6e9-4134-9afe-43c0afa46392",
+   "name": "Limpar CEP",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    368,
+    1456
+   ]
+  },
+  {
+   "parameters": {
+    "url": "={{ 'https://brasilapi.com.br/api/cep/v1/' + $json.cep }}",
+    "options": {}
+   },
+   "id": "edfb4f82-e0aa-406a-8113-1994f9abee11",
+   "name": "BrasilAPI",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    592,
+    1456
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "url": "={{ 'https://viacep.com.br/ws/' + $('Limpar CEP').item.json.cep + '/json/' }}",
+    "options": {}
+   },
+   "id": "a65c352a-8d37-48f6-ab3d-47907aa80897",
+   "name": "ViaCEP (Fallback)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1040,
+    1536
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const item = $input.item.json;\nlet rua = item.street || item.logradouro || '';\nlet bairro = item.neighborhood || item.bairro || '';\nlet cidade = item.city || item.localidade || '';\nlet uf = item.state || item.uf || '';\n\nif (!uf) {\n    return [{ json: { error: \"CEP não encontrado nas bases de dados.\" } }];\n}\n\nreturn [{\n  json: {\n    customer_street: rua,\n    customer_neighborhood: bairro,\n    customer_city: cidade,\n    customer_state: uf\n  }\n}];"
+   },
+   "id": "dbe4807e-1577-4172-84b4-f014164aa991",
+   "name": "Formatar Retorno",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1264,
+    1440
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "b97129f6-7f95-4acf-93ca-231395850481",
+       "leftValue": "={{ $json.state }}",
+       "rightValue": "",
+       "operator": {
+        "type": "string",
+        "operation": "notEmpty",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    816,
+    1456
+   ],
+   "id": "1e5dbb24-90bf-4697-a292-e298df537298",
+   "name": "If"
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Limpar CEP",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Limpar CEP": {
+   "main": [
+    [
+     {
+      "node": "BrasilAPI",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "ViaCEP (Fallback)": {
+   "main": [
+    [
+     {
+      "node": "Formatar Retorno",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "BrasilAPI": {
+   "main": [
+    [
+     {
+      "node": "If",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "If": {
+   "main": [
+    [
+     {
+      "node": "Formatar Retorno",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "ViaCEP (Fallback)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

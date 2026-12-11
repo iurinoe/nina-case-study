@@ -1,0 +1,69 @@
+{
+ "name": "L4 Tool - Atualizar Link",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "payment_link_id"
+      },
+      {
+       "name": "skus_ids"
+      },
+      {
+       "name": "quantities"
+      },
+      {
+       "name": "coupon"
+      }
+     ]
+    }
+   },
+   "id": "0672cf88-fdd7-43c6-a47b-5fc75bf798ae",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    80,
+    416
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst input = $('Execute Workflow Trigger').first().json || {};\nconst skusRaw = String(input.skus_ids || '').replace(/[\\[\\]\"']/g, '');\nconst quantitiesRaw = String(input.quantities || '1').replace(/[\\[\\]\"']/g, '');\nconst coupon = (input.coupon || '').toString().trim();\n\nconst skusList = skusRaw.split(/[,;]/).map(s => s.trim()).filter(Boolean);\nconst qtyList = quantitiesRaw.split(/[,;]/).map(s => parseInt(s.trim(), 10)).filter(n => Number.isFinite(n) && n > 0);\n\nconst itemsPart = skusList.map((variantId, i) => `${variantId}:${qtyList[i] || 1}`).join(',');\nlet checkoutUrl = `https://www.example-store.com/cart/${itemsPart}`;\nif (coupon) checkoutUrl += `?discount=${encodeURIComponent(coupon)}&utm_source=nina&utm_medium=whatsapp`;\nelse checkoutUrl += '?utm_source=nina&utm_medium=whatsapp';\n\nreturn [{\n  json: {\n    status: 'sucesso',\n    payment_link: checkoutUrl,\n    link_de_recuperacao: checkoutUrl\n  }\n}];\n"
+   },
+   "id": "161fc9ee-15bb-430f-a159-1b9fa828a171",
+   "name": "Re-gerar Cart Permalink Shopify",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    304,
+    416
+   ]
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Re-gerar Cart Permalink Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

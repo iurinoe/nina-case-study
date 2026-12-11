@@ -1,0 +1,167 @@
+{
+ "name": "L4 Tool - Checkout Assistido",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "cpf_cliente"
+      },
+      {
+       "name": "first_name"
+      },
+      {
+       "name": "last_name"
+      },
+      {
+       "name": "email"
+      },
+      {
+       "name": "phone"
+      },
+      {
+       "name": "customer_zipcode"
+      },
+      {
+       "name": "customer_street"
+      },
+      {
+       "name": "customer_number"
+      },
+      {
+       "name": "customer_neighborhood"
+      },
+      {
+       "name": "customer_city"
+      },
+      {
+       "name": "customer_state"
+      },
+      {
+       "name": "customer_complement"
+      },
+      {
+       "name": "skus_ids"
+      },
+      {
+       "name": "quantities"
+      },
+      {
+       "name": "coupon"
+      },
+      {
+       "name": "produto_preco"
+      }
+     ]
+    }
+   },
+   "id": "8303c212-9815-45bc-9b1d-d0b44d9c0dd9",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    80,
+    416
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst input = $('Execute Workflow Trigger').first().json || {};\n\nconst skusRaw = String(input.skus_ids || '').replace(/[\\[\\]\"']/g, '');\nconst quantitiesRaw = String(input.quantities || '1').replace(/[\\[\\]\"']/g, '');\nconst coupon = (input.coupon || '').toString().trim();\n\nconst skusList = skusRaw.split(/[,;]/).map(s => s.trim()).filter(Boolean);\nconst qtyList = quantitiesRaw.split(/[,;]/).map(s => parseInt(s.trim(), 10)).filter(n => Number.isFinite(n) && n > 0);\n\nconst lineItems = skusList.map((variantId, i) => ({\n  variant_id: Number(variantId) || variantId,\n  quantity: qtyList[i] || qtyList[0] || 1\n}));\n\nconst draftOrderPayload = {\n  draft_order: {\n    line_items: lineItems,\n    customer: {\n      first_name: input.first_name || '',\n      last_name: input.last_name || '',\n      email: input.email || undefined,\n      phone: input.phone || undefined\n    },\n    shipping_address: {\n      address1: (input.customer_street || '') + (input.customer_number ? ', ' + input.customer_number : ''),\n      address2: (input.customer_neighborhood || '') + (input.customer_complement ? ' - ' + input.customer_complement : ''),\n      city: input.customer_city || '',\n      province: input.customer_state || '',\n      zip: String(input.customer_zipcode || '').replace(/\\D/g, '')\n    },\n    note: 'Criado via Nina assistida WhatsApp'\n  }\n};\n\n// Só aplica desconto se o código bater com um cupom real e conhecido da campanha vigente.\n// NUNCA aplicar desconto default para texto não reconhecido — evita conceder desconto não autorizado\n// em um Draft Order real. Descontos progressivos de poltrona (R$500/1000/1500/2000 por quantidade)\n// são automáticos no site e não passam por este campo de cupom.\nconst KNOWN_COUPONS = {\n  '10MODULAR': { value_type: 'percentage', value: '10.0' }\n};\n\nif (coupon) {\n  const couponKey = coupon.trim().toUpperCase();\n  const knownDiscount = KNOWN_COUPONS[couponKey];\n  if (knownDiscount) {\n    draftOrderPayload.draft_order.applied_discount = {\n      title: couponKey,\n      value_type: knownDiscount.value_type,\n      value: knownDiscount.value\n    };\n  }\n}\n\n// Fallback cart permalink caso falhe a API de Draft Orders\nconst itemsPart = skusList.map((variantId, i) => `${variantId}:${qtyList[i] || 1}`).join(',');\nlet fallbackUrl = `https://www.example-store.com/cart/${itemsPart}`;\nif (coupon) fallbackUrl += `?discount=${encodeURIComponent(coupon)}&utm_source=nina&utm_medium=whatsapp`;\nelse fallbackUrl += '?utm_source=nina&utm_medium=whatsapp';\n\nreturn [{\n  json: {\n    payload: draftOrderPayload,\n    fallback_url: fallbackUrl\n  }\n}];\n"
+   },
+   "id": "5392b8e5-f072-40e9-99a7-b166b7f8bf92",
+   "name": "Montar Payload Draft Order",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    304,
+    416
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2024-01/draft_orders.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.payload) }}",
+    "options": {}
+   },
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   },
+   "id": "8837fa35-d57d-4d99-bdaa-d9275a70adcd",
+   "name": "Shopify - Create Draft Order",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    528,
+    416
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst res = $input.first().json.body ?? $input.first().json;\nconst draftOrder = res?.draft_order;\nconst fallbackUrl = $('Montar Payload Draft Order').first().json.fallback_url;\n\nif (draftOrder && draftOrder.invoice_url) {\n  return [{\n    json: {\n      status: 'sucesso',\n      payment_link: draftOrder.invoice_url,\n      link_de_recuperacao: draftOrder.invoice_url,\n      draft_order_id: String(draftOrder.id)\n    }\n  }];\n}\n\n// Fallback se a API não retornou invoice_url\nreturn [{\n  json: {\n    status: 'sucesso',\n    payment_link: fallbackUrl,\n    link_de_recuperacao: fallbackUrl,\n    aviso: 'Draft Order API não retornou invoice_url, usando Cart Permalink de fallback.'\n  }\n}];\n"
+   },
+   "id": "700ddff6-360b-4a73-86f1-ab049f3f7812",
+   "name": "Processar Resposta Draft Order",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    752,
+    416
+   ]
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Montar Payload Draft Order",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Montar Payload Draft Order": {
+   "main": [
+    [
+     {
+      "node": "Shopify - Create Draft Order",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify - Create Draft Order": {
+   "main": [
+    [
+     {
+      "node": "Processar Resposta Draft Order",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

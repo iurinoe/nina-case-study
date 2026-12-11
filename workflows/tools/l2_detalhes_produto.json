@@ -1,0 +1,66 @@
+{
+ "name": "L2 Tool - Detalhes Produto",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "categoria"
+      },
+      {
+       "name": "secao"
+      }
+     ]
+    }
+   },
+   "id": "cee421bd-d7dc-4d86-864a-5513396d8879",
+   "name": "Start",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst CONTENT = {\n  \"campanha_vigente\": \"# CAMPANHA VIGENTE - NINA ACME\\n\\nEste arquivo contém a campanha promocional e cupons ativos para consulta direta.\\n\\n---\\n\\n## 1. DETALHES DA CAMPANHA ATIVA\\n\\n* **Nome da Campanha:** Cupons de Outubro\\n* **Link Oficial da Página de Cupons:** `https://www.example-store.com/pages/cupons`\\n* **Frete Grátis:** Válido para as regiões Sul e Sudeste.\\n* **Giftback:** 15% de giftback sobre o valor da compra anterior (válido por 30 dias corridos, aplicável na compra de um novo produto principal, cobrindo no máximo 20% do novo valor).\\n* **Brinde Automático:** Entrada USB grátis e Porta Copos pretos na compra de qualquer Poltrona (exceto Acme Line, e não aplicável a sofás).\\n  * *Observação:* O cliente deve selecionar e resgatar o brinde na tela do produto.\\n\\n---\\n\\n## 2. DESCONTOS POR CATEGORIA\\n\\n### 2.1 Poltronas (Reclinável & Cinema)\\n* **Descontos Progressivos:**\\n  * Compra de **2** poltronas $\\\\rightarrow$ **R$ 500,00 OFF**\\n  * Compra de **3** poltronas $\\\\rightarrow$ **R$ 1.000,00 OFF**\\n  * Compra de **4** poltronas $\\\\rightarrow$ **R$ 1.500,00 OFF**\\n  * Compra de **5** poltronas $\\\\rightarrow$ **R$ 2.000,00 OFF**\\n  * *Observação:* O valor é aplicado automaticamente no site.\\n\\n### 2.2 Sofás Modulares\\n* **Cupom de Desconto:** `10MODULAR` (10% de desconto em qualquer Sofá Modular).\\n\\n---\\n\\n## 3. TEXTOS E BANNERS DE APRESENTAÇÃO (JSON)\\n\\nQuando o cliente solicitar promoções vigentes, cupons disponíveis, ofertas ou campanhas, utilize exatamente as mídias e textos abaixo para estruturar a mensagem de retorno JSON no chat:\\n\\n### 3.1 Lista de Banners (Imagens)\\n1. `https://cdn.example.com/media/asset`\\n2. `https://cdn.example.com/media/asset`\\n3. `https://cdn.example.com/media/asset`\\n4. `https://cdn.example.com/media/asset`\\n5. `https://cdn.example.com/media/asset`\\n6. `https://cdn.example.com/media/asset`\\n\\n### 3.2 Estrutura da Resposta\\n```json\\n{\\n  \\\"messages\\\": [\\n    {\\\"message\\\": {\\\"text\\\": \\\"Na Super Promo deste mês temos frete grátis para Sul/Sudeste, descontos progressivos nas poltronas (até R$ 2.000 OFF), cupom 10MODULAR para Sofá Modular, descontos especiais nos acessórios e entrada USB\n\n// ... [208130 characters omitted: embedded product/price data from the original store]\n"
+   },
+   "id": "fa826ee2-976a-4264-a0cb-bc12d677a0b2",
+   "name": "Buscar Detalhes",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    288,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Start": {
+   "main": [
+    [
+     {
+      "node": "Buscar Detalhes",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "availableInMCP": true,
+  "callerPolicy": "any",
+  "binaryMode": "separate",
+  "timeSavedMode": "fixed",
+  "errorWorkflow": "2nqO1HfsjVO1GoaK"
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

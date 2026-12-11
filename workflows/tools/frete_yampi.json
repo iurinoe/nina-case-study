@@ -1,0 +1,69 @@
+{
+ "name": "L4 Tool - Consulta Frete",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "cep"
+      },
+      {
+       "name": "valor_total"
+      },
+      {
+       "name": "skus_frete"
+      },
+      {
+       "name": "quantidade"
+      }
+     ]
+    }
+   },
+   "id": "4feaeab5-ead1-4189-93e9-186fc2f3c6d0",
+   "name": "When Executed by Another Workflow",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    -1968,
+    -240
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "\nconst input = $('When Executed by Another Workflow').first().json || {};\nconst cepLimpo = String(input.cep || '').replace(/\\D/g, '');\nconst skusRaw = String(input.skus_frete || '').toLowerCase();\n\n// 1. Definição do tempo de produção/fabricação por tipo de produto\nlet diasProducaoMin = 15;\nlet diasProducaoMax = 20;\n\nif (skusRaw.includes('acessorio') || skusRaw.includes('almofada') || skusRaw.includes('capa')) {\n  diasProducaoMin = 5;\n  diasProducaoMax = 7;\n} else if (skusRaw.includes('garden') || skusRaw.includes('externa') || skusRaw.includes('puff')) {\n  diasProducaoMin = 10;\n  diasProducaoMax = 15;\n}\n\n// 2. Definição do tempo de transporte por região (CEP)\nlet diasFreteMin = 5;\nlet diasFreteMax = 9;\n\nconst cepNum = parseInt(cepLimpo.slice(0, 5), 10);\n\n// Trava de Região Não Atendida (Norte e Nordeste)\nconst ehNordesteOuNorte = (cepNum >= 40000 && cepNum <= 69999);\n\nif (ehNordesteOuNorte) {\n  return [{\n    json: {\n      status: 'erro',\n      erro_tipo: 'regiao_nao_atendida',\n      bloqueio_regional: true,\n      mensagem: 'Região Norte e Nordeste sem entrega direta pelo site (atendimento via Mercado Livre).'\n    }\n  }];\n}\n\n// Frete grátis vale APENAS para Sul e Sudeste, conforme a campanha vigente (consultar_campanha_vigente).\n// Centro-Oeste é atendido, mas não está incluído na campanha de frete grátis.\nlet freteGratis = false;\n\nif (cepNum >= 1000 && cepNum <= 19999) {\n  // SP Capital / Grande SP (Sudeste)\n  diasFreteMin = 4; diasFreteMax = 6;\n  freteGratis = true;\n} else if (cepNum >= 20000 && cepNum <= 39999) {\n  // RJ, ES e MG (Sudeste)\n  diasFreteMin = 5; diasFreteMax = 8;\n  freteGratis = true;\n} else if (cepNum >= 80000 && cepNum <= 99999) {\n  // Região Sul (PR, SC, RS)\n  diasFreteMin = 5; diasFreteMax = 8;\n  freteGratis = true;\n} else if (cepNum >= 70000 && cepNum <= 79999) {\n  // Centro-Oeste — atendido, mas FORA da campanha de frete grátis vigente\n  diasFreteMin = 7; diasFreteMax = 10;\n  freteGratis = false;\n}\n\n// 3. Prazo total (Produção + Transporte)\nconst totalMin = diasProducaoMin + diasFreteMin;\nconst totalMax = diasProducaoMax + diasFreteMax;\nconst prazoTexto = `De ${totalMin} a ${totalMax} dias úteis (fabricação + transporte)`;\n\nif (freteGratis) {\n  return [{\n    json: {\n      status: 'sucesso',\n      frete_valor: 0,\n      frete_formatado: 'Grátis',\n      frete_prazo: prazoTexto,\n      frete_gratis: true,\n      cep_limpo: cepLimpo,\n      dias_producao: `${diasProducaoMin}-${diasProducaoMax}`,\n      dias_transporte: `${diasFreteMin}-${diasFreteMax}`\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    status: 'sucesso',\n    frete_valor: null,\n    frete_formatado: 'Calculado no checkout',\n    frete_prazo: prazoTexto,\n    frete_gratis: false,\n    cep_limpo: cepLimpo,\n    dias_producao: `${diasProducaoMin}-${diasProducaoMax}`,\n    dias_transporte: `${diasFreteMin}-${diasFreteMax}`,\n    mensagem: 'Esta região não está incluída na campanha de frete grátis vigente. O valor exato do frete é calculado automaticamente no checkout, com base no CEP.'\n  }\n}];\n"
+   },
+   "id": "51fc6a68-41e4-4eab-afca-3b58bd43f4fa",
+   "name": "Calcular Frete Grátis e Prazo Produção + Frete",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -1600,
+    -240
+   ]
+  }
+ ],
+ "connections": {
+  "When Executed by Another Workflow": {
+   "main": [
+    [
+     {
+      "node": "Calcular Frete Grátis e Prazo Produção + Frete",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

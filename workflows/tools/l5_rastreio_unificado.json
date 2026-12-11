@@ -1,0 +1,503 @@
+{
+ "name": "L5 Tool - Rastreio Unificado",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "transportadora"
+      },
+      {
+       "name": "codigo"
+      }
+     ]
+    }
+   },
+   "id": "0049a3c1-e68f-4465-af14-4ea8b131a43f",
+   "name": "Execute Workflow Trigger",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    -5952,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const entrada = $('Execute Workflow Trigger').first().json || {};\nconst rawTransp = entrada.transportadora || entrada.json?.transportadora || $json.transportadora || 'rodonaves';\nconst rawCodigo = entrada.codigo || entrada.json?.codigo || $json.codigo || $json.invoice_number || '';\nconst codigoLimpo = String(rawCodigo).replace(/\\D/g, '').replace(/^0+/, '') || String(rawCodigo);\n$execution.customData.title = '[' + String(rawTransp).toUpperCase() + '] Rastreio: ' + codigoLimpo;\nreturn $input.all();"
+   },
+   "id": "f5ed8d5b-4c90-41fc-be4e-681538aaca98",
+   "name": "Define Nome p/ Log",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -5728,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "if-cond-1",
+       "leftValue": "={{ $('Execute Workflow Trigger').first().json.transportadora.toLowerCase() }}",
+       "rightValue": "rodonaves",
+       "operator": {
+        "type": "string",
+        "operation": "equals",
+        "name": "filter.operator.equals"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "db7501cb-9e6a-4a71-b1bc-d59bddf069ad",
+   "name": "É Rodonaves?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    -5504,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst agora = Date.now();\nif (staticData.rodonaves_token && staticData.rodonaves_expires > agora + 300000) {\n  return [{ json: { access_token: staticData.rodonaves_token, cached: true } }];\n}\nreturn [{ json: { access_token: null, cached: false } }];"
+   },
+   "id": "3878943c-90b8-4102-8bc1-a0744c5f9849",
+   "name": "Verifica Cache do Token",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -5264,
+    -336
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "if-cond-2",
+       "leftValue": "={{ $json.cached }}",
+       "rightValue": "={{ true }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "name": "filter.operator.true"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "12269932-d66c-47ec-ab60-92a97313cf30",
+   "name": "Token Válido?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    -5056,
+    -336
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://relay.example.com/token",
+    "authentication": "none",
+    "options": {},
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-Relay-Key",
+       "value": "REDACTED"
+      }
+     ]
+    }
+   },
+   "id": "79a1b7b0-614d-4057-8174-7964790754fa",
+   "name": "Busca Novo Token",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    -4832,
+    -256
+   ],
+   "credentials": {
+    "httpCustomAuth": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   },
+   "onError": "continueErrorOutput",
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000
+  },
+  {
+   "parameters": {
+    "jsCode": "const tokenData = $input.first().json;\nif (!tokenData.access_token) { return [{ json: { error: \"Falha ao autenticar na Rodonaves\" } }]; }\nconst staticData = $getWorkflowStaticData('global');\nstaticData.rodonaves_token = tokenData.access_token;\nstaticData.rodonaves_expires = Date.now() + (parseInt(tokenData.expires_in) * 1000);\nreturn [{ json: { access_token: tokenData.access_token } }];"
+   },
+   "id": "71aef50d-2b7d-4d28-9cb5-c445fba12e67",
+   "name": "Salva Token no Cache",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -4608,
+    -272
+   ]
+  },
+  {
+   "parameters": {
+    "url": "https://relay.example.com/tracking",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "invoice",
+       "value": "={{ String($('Execute Workflow Trigger').first().json.codigo ?? '').replace(/\\D/g, '').replace(/^0+/, '') || $('Execute Workflow Trigger').first().json.codigo }}"
+      }
+     ]
+    },
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-Relay-Key",
+       "value": "REDACTED"
+      },
+      {
+       "name": "Authorization",
+       "value": "={{ 'Bearer ' + $json.access_token }}"
+      }
+     ]
+    },
+    "options": {},
+    "authentication": "none"
+   },
+   "id": "25288c8d-c936-45af-a281-3d6842714afa",
+   "name": "Busca Rastreio (Rodonaves)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    -4384,
+    -352
+   ],
+   "onError": "continueErrorOutput",
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000
+  },
+  {
+   "parameters": {
+    "jsCode": "const item = $input.first().json;\n\nfunction normalizeError(message) {\n  return { status: 'erro', transportadora: 'Rodonaves', is_delivered: false, data_prevista_yampi: null, mensagem: message };\n}\n\nif (!item) return [{ json: normalizeError('Rodonaves sem retorno útil. Use o link manual de rastreio.') }];\nif (item.error || item.errors || String(item.message || '').includes('EAI_AGAIN')) return [{ json: normalizeError('Falha ao consultar a Rodonaves no momento. Use o link manual de rastreio.') }];\n\nconst events = Array.isArray(item.Events) ? item.Events.filter(Boolean) : [];\nif (events.length === 0) return [{ json: normalizeError('Não encontramos rastreio para esta Nota Fiscal na Rodonaves. Verifique se o código é realmente o número curto da NF ou se o pedido foi despachado hoje (pode levar 24h para constar no sistema).') }];\n\nconst eventTime = (event) => {\n  const parsed = Date.parse(event?.Date || '');\n  return Number.isFinite(parsed) ? parsed : null;\n};\nlet ultimoEvento = events[0];\nfor (const event of events.slice(1)) {\n  const currentTime = eventTime(event);\n  const selectedTime = eventTime(ultimoEvento);\n  if (currentTime !== null && (selectedTime === null || currentTime >= selectedTime)) ultimoEvento = event;\n}\n\nconst procedaCode = ultimoEvento.ProcedaCode == null ? null : String(ultimoEvento.ProcedaCode).trim();\nconst eventCode = ultimoEvento.EventCode == null ? null : String(ultimoEvento.EventCode).trim();\nconst descricao = String(ultimoEvento.Description || 'Sem descrição de status');\nconst descricaoUpper = descricao.toUpperCase();\nconst entregaFinalProceda = new Set(['1', '2', '24', '29', '105']);\nconst entregaFinalEvento = new Set(['6', '6.1']);\nconst descricaoBloqueada = /N[ÃA]O\\s+REALIZAD|RECUS|REDESPACHO|INSUCESSO|DEVOLU/.test(descricaoUpper);\nconst fallbackDescricao = !descricaoBloqueada && /(ENTREGA\\s+REALIZADA|ENTREGUE|MERCADORIA\\s+RETIRADA|REENTREGUE)/.test(descricaoUpper);\nlet isDelivered = false;\nif (procedaCode) isDelivered = entregaFinalProceda.has(procedaCode);\nelse if (eventCode) isDelivered = entregaFinalEvento.has(eventCode);\nelse isDelivered = fallbackDescricao;\nconst dataEvento = ultimoEvento.Date ? String(ultimoEvento.Date).split('T')[0] : null;\n\nreturn [{ json: { status: 'sucesso', transportadora: 'Rodonaves', status_atual: descricao, is_delivered: isDelivered, data_atualizacao: dataEvento, rodonaves_proceda_code: procedaCode, rodonaves_event_code: eventCode, data_prevista_yampi: null, orientacao_ia: 'Informe ao cliente o status atual. Se a data de entrega não estiver na resposta, use a variável data_prevista_yampi que você já tem na memória.' } }];"
+   },
+   "id": "758b94f5-f4b4-4400-826c-5a16a27093e8",
+   "name": "Normaliza Retorno Rodonaves",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -4160,
+    -368
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://api.alfatransportes.com.br/rastreamento/v1.2/",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpCustomAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={\n  \"merNF\": \"{{ String($('Execute Workflow Trigger').first().json.codigo ?? '').replace(/\\D/g, '').replace(/^0+/, '') || $('Execute Workflow Trigger').first().json.codigo }}\",\n  \"cnpjTomador\": \"20686873000107\"\n}",
+    "options": {}
+   },
+   "id": "41110bbc-a2de-49a8-b1a7-fb8d2803abc8",
+   "name": "Busca Rastreio (Alfa)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    -5056,
+    80
+   ],
+   "credentials": {
+    "httpCustomAuth": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   },
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const raw = $input.first().json;\nconst xml = typeof raw === 'string' ? raw : String(raw?.data ?? raw?.body ?? JSON.stringify(raw ?? {}));\n\nfunction extract(tag) {\n  const match = xml.match(new RegExp(`<${tag}(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/${tag}>`, 'i'));\n  return match ? match[1].trim() : null;\n}\n\nfunction extractBlock(tag) {\n  const match = xml.match(new RegExp(`<${tag}(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/${tag}>`, 'i'));\n  return match ? match[1] : null;\n}\n\nconst statusText = extract('rstStatus') || '';\nconst statusCodeMatch = xml.match(/stsCd=\"([0-9]+)\"/i);\nconst statusCode = statusCodeMatch ? Number(statusCodeMatch[1]) : null;\n\nif (!xml || !statusText) {\n  return [{ json: { status: 'erro', transportadora: 'Alfa Transportes', data_prevista_yampi: null, mensagem: 'Falha ao ler o retorno da Alfa Transportes.' } }];\n}\n\nif (statusCode !== 2) {\n  return [{\n    json: {\n      status: 'erro',\n      transportadora: 'Alfa Transportes',\n      data_prevista_yampi: null,\n      mensagem: 'A Nota Fiscal informada ainda não consta na base da Alfa Transportes. Isso é comum se o pedido foi faturado nas últimas 24 horas. Avise o cliente que a coleta está sendo feita e o rastreio constará no sistema em breve.'\n    }\n  }];\n}\n\nconst previsao = extract('NFDataPrevista') || extract('dataPrivista') || null;\nconst dataNF = extract('NFData') || null;\n\nconst entregaBlock = extractBlock('entrega');\nconst entData = entregaBlock ? (entregaBlock.match(/<entData>([\\s\\S]*?)<\\/entData>/i)?.[1]?.trim() || null) : null;\nconst entHora = entregaBlock ? (entregaBlock.match(/<entHora>([\\s\\S]*?)<\\/entHora>/i)?.[1]?.trim() || null) : null;\nconst entNome = entregaBlock ? (entregaBlock.match(/<entNome>([\\s\\S]*?)<\\/entNome>/i)?.[1]?.trim() || null) : null;\n\nconst isDelivered = Boolean(entData);\n\nconst statusAtual = isDelivered\n  ? `ENTREGUE em ${entData}${entHora ? ' às ' + entHora : ''}${entNome ? ' (recebido por ' + entNome + ')' : ''}`\n  : (extract('NFCidade') || 'Em transporte para a sua região.');\n\nreturn [{\n  json: {\n    status: 'sucesso',\n    transportadora: 'Alfa Transportes',\n    status_atual: statusAtual,\n    data_atualizacao: isDelivered ? (entHora ? `${entData} ${entHora}` : entData) : dataNF,\n    previsao_entrega_alfa: previsao || 'Não informada',\n    data_prevista_yampi: previsao,\n    orientacao_ia: 'Informe ao cliente o status atual e a previsão de entrega da Alfa. Se o status estiver confuso, reescreva de forma mais amigável.'\n  }\n}];"
+   },
+   "id": "92e5b62f-fca3-425a-8e81-fc16bfaf329e",
+   "name": "Normaliza Retorno Alfa",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -4832,
+    64
+   ]
+  },
+  {
+   "parameters": {
+    "mode": "raw",
+    "jsonOutput": "{\"status\":\"erro\",\"mensagem\":\"Falha ao obter o token da Rodonaves após 3 tentativas. A conexão pode estar indisponível/bloqueada para o n8n Cloud ou a autenticação pode ter sido rejeitada. Use o link manual de rastreio.\",\"data_prevista_yampi\":null}",
+    "options": {}
+   },
+   "id": "7d31e7fe-b841-4dee-b6c0-c52c61bb8533",
+   "name": "Erro Auth Rodonaves",
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    -4608,
+    -112
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": false,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "if-alfa-1",
+       "leftValue": "={{ $('Execute Workflow Trigger').first().json.transportadora.toLowerCase() }}",
+       "rightValue": "alfa",
+       "operator": {
+        "type": "string",
+        "operation": "equals"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "b8aa694c-0d5c-4870-aaa9-77f71e24b33a",
+   "name": "É Alfa?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    -5280,
+    176
+   ]
+  },
+  {
+   "parameters": {
+    "mode": "raw",
+    "jsonOutput": "{\"status\": \"nao_suportado\", \"mensagem\": \"Transportadora não suportada pela API de rastreio. Use os links manuais da seção 4.1.B do prompt.\", \"data_prevista_yampi\": null}",
+    "options": {}
+   },
+   "id": "1daf512b-3a98-49ce-aaef-5e9ec493ac4d",
+   "name": "Fallback Transportadora",
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    -5056,
+    272
+   ]
+  },
+  {
+   "id": "d593b579-0e25-4aa4-bb19-5537271073f4",
+   "name": "Erro: Falha na API Rastreio",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -4160,
+    200
+   ],
+   "parameters": {
+    "jsCode": "const entrada = $('Execute Workflow Trigger').first().json || {};\nconst err = $json.error || $json;\nconst msg = typeof err === 'string' ? err : (err.message || JSON.stringify(err).slice(0, 300));\nreturn [{ json: { status: 'erro', transportadora: entrada.transportadora || 'desconhecida', data_prevista_yampi: null, mensagem: `Falha ao consultar rastreio (${entrada.transportadora || 'transportadora'}): ${msg}. Use o link manual de rastreio.` } }];"
+   }
+  }
+ ],
+ "connections": {
+  "Execute Workflow Trigger": {
+   "main": [
+    [
+     {
+      "node": "Define Nome p/ Log",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Define Nome p/ Log": {
+   "main": [
+    [
+     {
+      "node": "É Rodonaves?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "É Rodonaves?": {
+   "main": [
+    [
+     {
+      "node": "Verifica Cache do Token",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "É Alfa?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Verifica Cache do Token": {
+   "main": [
+    [
+     {
+      "node": "Token Válido?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Token Válido?": {
+   "main": [
+    [
+     {
+      "node": "Busca Rastreio (Rodonaves)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Busca Novo Token",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Busca Novo Token": {
+   "main": [
+    [
+     {
+      "node": "Salva Token no Cache",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro Auth Rodonaves",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Salva Token no Cache": {
+   "main": [
+    [
+     {
+      "node": "Busca Rastreio (Rodonaves)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Busca Rastreio (Rodonaves)": {
+   "main": [
+    [
+     {
+      "node": "Normaliza Retorno Rodonaves",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Rastreio",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Busca Rastreio (Alfa)": {
+   "main": [
+    [
+     {
+      "node": "Normaliza Retorno Alfa",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Erro: Falha na API Rastreio",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "É Alfa?": {
+   "main": [
+    [
+     {
+      "node": "Busca Rastreio (Alfa)",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Fallback Transportadora",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": true
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}

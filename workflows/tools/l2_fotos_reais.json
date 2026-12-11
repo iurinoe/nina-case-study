@@ -1,0 +1,1674 @@
+{
+ "name": "L2 Tool - Fotos Reais",
+ "nodes": [
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "categoria_produto"
+      },
+      {
+       "name": "modelo_escolhido"
+      },
+      {
+       "name": "revestimento_escolhido"
+      },
+      {
+       "name": "cor_escolhida"
+      }
+     ]
+    }
+   },
+   "id": "76624d74-b5ec-4349-92d3-55a84a6cee15",
+   "name": "Start",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    16,
+    496
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const input = $input.first().json;\nconst categoria = String(input.categoria_produto || '').trim();\nconst modelo = String(input.modelo_escolhido || '').trim();\nconst revestimento = String(input.revestimento_escolhido || '').trim();\nconst cor = String(input.cor_escolhida || '').trim();\n\nconst geracao = modelo.endsWith('1.0') ? '1.0' : modelo.endsWith('2.0') ? '2.0' : null;\n\nconst MAPA_PASTAS = {\n  'Poltrona Reclinável|1.0': 'ID_01',\n  'Poltrona Reclinável|2.0': 'ID_02',\n  'Poltrona Reclinável|Acme Line': 'ID_03',\n  'Poltrona Cinema|*': 'ID_04',\n  'Sofá Modular|*': 'ID_05',\n  'Acme Garden|*': 'ID_06',\n  'Cama Estofada|*': 'ID_07'\n};\n\nlet rootFolderId = null;\nif (modelo === 'Acme Line') {\n  rootFolderId = MAPA_PASTAS['Poltrona Reclinável|Acme Line'];\n} else if (geracao && MAPA_PASTAS[categoria + '|' + geracao]) {\n  rootFolderId = MAPA_PASTAS[categoria + '|' + geracao];\n} else if (MAPA_PASTAS[categoria + '|*']) {\n  rootFolderId = MAPA_PASTAS[categoria + '|*'];\n}\n\n// Normaliza sufixo redundante \"Garden\" no nome do modelo (ex.: \"Espreguiçadeira Garden\" -> \"Espreguiçadeira\") - só pra busca.\nconst modeloBusca = modelo.replace(/\\s+Garden$/i, '').trim();\n\n// Usa só a primeira palavra da cor pra busca (ex.: \"Verde Militar\" -> \"Verde\", \"Cinza Escuro\" -> \"Cinza\") - os nomes de pasta usam a cor base sem o modificador.\nconst corBusca = cor.split(/\\s+/)[0] || cor;\n\nconst comboKey = (categoria + '|' + modelo + '|' + revestimento + '|' + cor).toLowerCase();\n\nreturn [{\n  json: {\n    categoria_produto: categoria,\n    modelo_escolhido: modelo,\n    modelo_busca: modeloBusca,\n    revestimento_escolhido: revestimento,\n    cor_escolhida: cor,\n    cor_busca: corBusca,\n    comboKey,\n    rootFolderId,\n    encontrouPastaRaiz: !!rootFolderId\n  }\n}];"
+   },
+   "id": "104d8f1b-4cc6-46e3-8ca5-a5e1f3454d12",
+   "name": "Resolver Pasta e Chave",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    240,
+    496
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "get",
+    "matchType": "allConditions",
+    "filters": {
+     "conditions": [
+      {
+       "keyName": "combo_key",
+       "keyValue": "={{ $json.comboKey }}"
+      }
+     ]
+    },
+    "limit": 8
+   },
+   "id": "88446a89-8cc5-434d-9ec2-a7cbce10c6b4",
+   "name": "Buscar Dados do Cache",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    464,
+    496
+   ],
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "jsCode": "const rows = $input.all().map(item => item.json);\nconst imagens = rows.map(r => r.imagem_url).filter(Boolean);\nreturn [{ json: { status: 'sucesso', imagens, fonte: 'cache' } }];"
+   },
+   "id": "f859490b-c498-43b5-8226-5973c058364a",
+   "name": "Formatar Saida Cache",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    912,
+    400
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ $('Resolver Pasta e Chave').item.json.encontrouPastaRaiz }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": "",
+       "id": "fec0e6f3-653e-4df8-a920-f8b4bd558a34"
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "ff946235-ca32-4e5f-8712-cecb4594e4ed",
+   "name": "Tem Pasta Raiz Mapeada?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    912,
+    608
+   ]
+  },
+  {
+   "parameters": {
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "ID_08",
+    "sendQuery": true,
+    "specifyQuery": "keypair",
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "='{{ $('Resolver Pasta e Chave').first().json.rootFolderId }}' in parents and name = 'Revestimentos' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+      },
+      {
+       "name": "fields",
+       "value": "files(id,name)"
+      },
+      {
+       "name": "pageSize",
+       "value": "5"
+      }
+     ]
+    },
+    "sendHeaders": false,
+    "sendBody": false,
+    "options": {}
+   },
+   "id": "1efa6ca3-3033-4e3c-9cd3-abaecc9d68d9",
+   "name": "Buscar Pasta Revestimentos",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    1136,
+    544
+   ],
+   "credentials": {
+    "ID_08": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ ($json.files && $json.files.length > 0) }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": "",
+       "id": "9b02cacb-b0e1-4632-828c-b2415d5645c2"
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "754fa40a-b184-497e-a994-9e42db1a2297",
+   "name": "Tem Revestimentos?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1360,
+    544
+   ]
+  },
+  {
+   "parameters": {
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "ID_08",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "='{{ $json.files[0].id }}' in parents and name contains '{{ $('Resolver Pasta e Chave').first().json.revestimento_escolhido }}' and name contains '{{ $('Resolver Pasta e Chave').first().json.cor_busca }}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+      },
+      {
+       "name": "fields",
+       "value": "files(id,name)"
+      },
+      {
+       "name": "pageSize",
+       "value": "5"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "24a77d49-9345-4553-b422-6e6513f250f6",
+   "name": "Buscar Subpasta Combo",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    1584,
+    736
+   ],
+   "credentials": {
+    "ID_08": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ ($json.files && $json.files.length > 0) }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": "",
+       "id": "73502b8d-4a0d-4b0d-8090-074c57c14b5b"
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "6eaa371b-b890-4d90-8270-225c0facd629",
+   "name": "Achou Combo Exato?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1808,
+    736
+   ]
+  },
+  {
+   "parameters": {
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "ID_08",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "='{{ $json.files[0].id }}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false"
+      },
+      {
+       "name": "fields",
+       "value": "files(id,name,mimeType,modifiedTime)"
+      },
+      {
+       "name": "orderBy",
+       "value": "modifiedTime desc"
+      },
+      {
+       "name": "pageSize",
+       "value": "15"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "26452374-3d7f-4739-9e21-16bcda53af76",
+   "name": "Listar Arquivos Combo",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    3376,
+    640
+   ],
+   "credentials": {
+    "ID_08": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const resp = $input.first().json;\nconst files = (resp.files || []).filter(f => (f.mimeType || '').startsWith('image/'));\nif (files.length === 0) {\n  return [{ json: { imagemEncontrada: false } }];\n}\nconst selecionadas = files.slice(0, 8);\nreturn selecionadas.map((f) => ({\n  json: {\n    imagemEncontrada: true,\n    driveFileId: f.id,\n    driveFileName: f.name,\n    driveMimeType: f.mimeType\n  }\n}));"
+   },
+   "id": "0726f170-3d30-4eda-ba1b-99364fc9568c",
+   "name": "Selecionar Melhor Imagem",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3600,
+    496
+   ]
+  },
+  {
+   "parameters": {
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "ID_08",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "='{{ $('Resolver Pasta e Chave').first().json.rootFolderId }}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false"
+      },
+      {
+       "name": "fields",
+       "value": "files(id,name,mimeType,modifiedTime)"
+      },
+      {
+       "name": "orderBy",
+       "value": "modifiedTime desc"
+      },
+      {
+       "name": "pageSize",
+       "value": "15"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "bb02393f-61e2-4df0-81ee-4d273c68ce8b",
+   "name": "Listar Arquivos Raiz Fallback",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    2480,
+    368
+   ],
+   "credentials": {
+    "ID_08": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "return [{ json: { status: 'nao_encontrado', mensagem: 'Nenhuma foto real cadastrada para essa combinação ainda.' } }];"
+   },
+   "id": "80dd703c-1cd2-44ab-975b-a0026d36e991",
+   "name": "Formatar Saida Sem Midia",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    4048,
+    944
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ $json.imagemEncontrada }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": "",
+       "id": "b243b07c-021a-4b39-ab91-20cc144a9aa3"
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "2c45b0c0-875c-4c94-9bd0-b45d7bdd1d53",
+   "name": "Achou Imagem?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    3824,
+    496
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2025-07/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ query: \"mutation generateStagedUploads($input: [StagedUploadInput!]!) { stagedUploadsCreate(input: $input) { stagedTargets { url resourceUrl parameters { name value } } userErrors { field message } } }\", variables: { input: [{ resource: \"FILE\", filename: $json.driveFileName, mimeType: $json.driveMimeType, httpMethod: \"POST\" }] } }) }}",
+    "options": {}
+   },
+   "id": "3fb6fc52-5a34-43d7-bffc-3a7319fc15a4",
+   "name": "Shopify Staged Upload",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    4048,
+    464
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "url": "={{ 'https://www.googleapis.com/drive/v3/files/' + $('Selecionar Melhor Imagem').item.json.driveFileId + '?alt=media' }}",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "ID_08",
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file"
+      }
+     }
+    }
+   },
+   "id": "3f3037ca-49fb-4991-ad10-52c633bacafd",
+   "name": "Baixar Imagem do Drive",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    4272,
+    464
+   ],
+   "credentials": {
+    "ID_08": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].url }}",
+    "sendBody": true,
+    "contentType": "multipart-form-data",
+    "bodyParameters": {
+     "parameters": [
+      {
+       "name": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[0].name }}",
+       "value": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[0].value }}"
+      },
+      {
+       "name": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[1].name }}",
+       "value": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[1].value }}"
+      },
+      {
+       "name": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[2].name }}",
+       "value": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[2].value }}"
+      },
+      {
+       "name": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[3].name }}",
+       "value": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[3].value }}"
+      },
+      {
+       "name": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[4].name }}",
+       "value": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[4].value }}"
+      },
+      {
+       "name": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[5].name }}",
+       "value": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[5].value }}"
+      },
+      {
+       "name": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[6].name }}",
+       "value": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[6].value }}"
+      },
+      {
+       "name": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[7].name }}",
+       "value": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[7].value }}"
+      },
+      {
+       "name": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[8].name }}",
+       "value": "={{ $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].parameters[8].value }}"
+      },
+      {
+       "parameterType": "formBinaryData",
+       "name": "file",
+       "inputDataFieldName": "data"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "e4330f89-6bf5-4ceb-a0f5-375dd224d10d",
+   "name": "Enviar Binario pro Staged URL",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    4496,
+    464
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2025-07/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ query: \"mutation fileCreate($files: [FileCreateInput!]!) { fileCreate(files: $files) { files { id alt fileStatus ... on MediaImage { image { url } } } userErrors { field message } } }\", variables: { files: [{ originalSource: $('Shopify Staged Upload').item.json.data.stagedUploadsCreate.stagedTargets[0].resourceUrl, contentType: \"IMAGE\" }] } }) }}",
+    "options": {}
+   },
+   "id": "8f4dbda1-9547-4718-a6a6-88549f79791d",
+   "name": "Shopify File Create",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    4720,
+    464
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "mode": "runOnceForEachItem",
+    "jsCode": "const resp = $input.item.json;\nconst file = resp?.data?.fileCreate?.files?.[0];\nconst imagemUrl = file?.image?.url || null;\nconst fileId = file?.id || null;\nreturn { json: { imagemUrl, fileId, fileStatus: file?.fileStatus || null } };"
+   },
+   "id": "7f74cc38-3ce7-4248-b2c5-e32ef3d14eb1",
+   "name": "Extrair URL Shopify",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    4944,
+    464
+   ]
+  },
+  {
+   "parameters": {
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "combo_key": "={{ $('Resolver Pasta e Chave').first().json.comboKey }}",
+      "categoria_produto": "={{ $('Resolver Pasta e Chave').first().json.categoria_produto }}",
+      "revestimento": "={{ $('Resolver Pasta e Chave').first().json.revestimento_escolhido }}",
+      "cor": "={{ $('Resolver Pasta e Chave').first().json.cor_escolhida }}",
+      "imagem_url": "={{ $json.imagemUrl }}",
+      "fonte": "drive_shopify_mirror",
+      "atualizado_em": "={{ $now.toISO() }}"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "combo_key",
+       "displayName": "combo_key",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "readOnly": false,
+       "removed": false
+      },
+      {
+       "id": "categoria_produto",
+       "displayName": "categoria_produto",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "readOnly": false,
+       "removed": false
+      },
+      {
+       "id": "revestimento",
+       "displayName": "revestimento",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "readOnly": false,
+       "removed": false
+      },
+      {
+       "id": "cor",
+       "displayName": "cor",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "readOnly": false,
+       "removed": false
+      },
+      {
+       "id": "imagem_url",
+       "displayName": "imagem_url",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "readOnly": false,
+       "removed": false
+      },
+      {
+       "id": "video_url",
+       "displayName": "video_url",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "readOnly": false,
+       "removed": false
+      },
+      {
+       "id": "fonte",
+       "displayName": "fonte",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "readOnly": false,
+       "removed": false
+      },
+      {
+       "id": "atualizado_em",
+       "displayName": "atualizado_em",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "dateTime",
+       "readOnly": false,
+       "removed": false
+      }
+     ],
+     "attemptToConvertTypes": false,
+     "convertFieldsToString": false
+    },
+    "options": {}
+   },
+   "id": "dee690dc-eb65-47fb-99da-3befd92509c8",
+   "name": "Salvar no Cache",
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    7184,
+    416
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const imagens = $input.all().map(item => item.json.imagem_url).filter(Boolean);\nif (imagens.length === 0) {\n  return [{ json: { status: 'processando', mensagem: 'Ainda buscando as fotos, aguarde um instante.' } }];\n}\nreturn [{ json: { status: 'sucesso', imagens } }];"
+   },
+   "id": "344beec6-79a9-42ac-adc4-8ae82bf9b9ef",
+   "name": "Formatar Saida Sucesso",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    7408,
+    496
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 1
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ !!$json.imagemUrl }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": ""
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "539646d6-b66a-44ba-9825-6827c74aa7d4",
+   "name": "Imagem Pronta?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    5168,
+    464
+   ]
+  },
+  {
+   "parameters": {
+    "amount": 2
+   },
+   "id": "b708f718-fd13-40a9-a39c-5cd8b21e768d",
+   "name": "Aguardar 1",
+   "type": "n8n-nodes-base.wait",
+   "typeVersion": 1.1,
+   "position": [
+    5392,
+    560
+   ],
+   "webhookId": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2025-07/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ query: \"query getFile($id: ID!) { node(id: $id) { ... on MediaImage { id fileStatus image { url } } } }\", variables: { id: $('Extrair URL Shopify').item.json.fileId } }) }}",
+    "options": {}
+   },
+   "id": "2ac6295b-292a-4807-bf20-36bd36db7fbd",
+   "name": "Shopify Consultar Arquivo 1",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    5616,
+    560
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "mode": "runOnceForEachItem",
+    "jsCode": "const node = $input.item.json?.data?.node;\nconst imagemUrl = node?.image?.url || null;\nreturn { json: { imagemUrl, fileId: $('Extrair URL Shopify').item.json.fileId, fileStatus: node?.fileStatus || null } };"
+   },
+   "id": "41ca378d-bd1a-4ba1-ae02-4b05480a1f19",
+   "name": "Extrair Retry 1",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    5840,
+    560
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 1
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ !!$json.imagemUrl }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": ""
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "90258b86-8901-40db-9c25-68e1ea5739d1",
+   "name": "Imagem Pronta Retry 1?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    6064,
+    560
+   ]
+  },
+  {
+   "parameters": {
+    "amount": 3
+   },
+   "id": "aa987bf7-66b4-4535-8437-9d081ce703d3",
+   "name": "Aguardar 2",
+   "type": "n8n-nodes-base.wait",
+   "typeVersion": 1.1,
+   "position": [
+    6288,
+    640
+   ],
+   "webhookId": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://example-store.myshopify.com/admin/api/2025-07/graphql.json",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ query: \"query getFile($id: ID!) { node(id: $id) { ... on MediaImage { id fileStatus image { url } } } }\", variables: { id: $('Extrair URL Shopify').item.json.fileId } }) }}",
+    "options": {}
+   },
+   "id": "006375c2-1da7-4336-a029-90fd8232103d",
+   "name": "Shopify Consultar Arquivo 2",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    6512,
+    640
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "REDACTED",
+     "name": "CRM / platform API token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "mode": "runOnceForEachItem",
+    "jsCode": "const node = $input.item.json?.data?.node;\nconst imagemUrl = node?.image?.url || null;\nreturn { json: { imagemUrl, fileStatus: node?.fileStatus || null } };"
+   },
+   "id": "127c7e6c-902d-45b8-98cd-8dae50d1f749",
+   "name": "Extrair Retry 2",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    6736,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 1
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ !!$json.imagemUrl }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": ""
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "095c8ff2-7795-49cb-a224-725aa0033425",
+   "name": "Imagem Pronta Retry 2?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    6960,
+    640
+   ]
+  },
+  {
+   "parameters": {
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "ID_08",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "='{{ $('Buscar Pasta Revestimentos').first().json.files[0].id }}' in parents and name contains '{{ $('Resolver Pasta e Chave').first().json.modelo_busca }}' and name contains '{{ $('Resolver Pasta e Chave').first().json.cor_busca }}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+      },
+      {
+       "name": "fields",
+       "value": "files(id,name)"
+      },
+      {
+       "name": "pageSize",
+       "value": "5"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "67a1b7e4-11e7-4f94-bf1c-112517f51d8f",
+   "name": "Buscar Subpasta Combo Por Modelo",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    2032,
+    800
+   ],
+   "credentials": {
+    "ID_08": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 1
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ ($json.files && $json.files.length > 0) }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": ""
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "90521003-8ac6-4f02-b2b2-bb99612b96ff",
+   "name": "Achou Combo Por Modelo?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    2256,
+    800
+   ]
+  },
+  {
+   "parameters": {
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "ID_08",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "='{{ $json.files[0].id }}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false"
+      },
+      {
+       "name": "fields",
+       "value": "files(id,name,mimeType,modifiedTime)"
+      },
+      {
+       "name": "orderBy",
+       "value": "modifiedTime desc"
+      },
+      {
+       "name": "pageSize",
+       "value": "15"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "8134d791-ac56-47f0-8a35-d15a58167b80",
+   "name": "Listar Arquivos Combo Por Modelo",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    3376,
+    848
+   ],
+   "credentials": {
+    "ID_08": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 1
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ !($json.files && $json.files.length > 0) }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": ""
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "8fe052bb-c71e-492e-863d-0aabed95dfbd",
+   "name": "Raiz Fallback Vazia?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    2704,
+    368
+   ]
+  },
+  {
+   "parameters": {
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "ID_08",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "='{{ $('Resolver Pasta e Chave').first().json.rootFolderId }}' in parents and name = 'Não Classificados' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+      },
+      {
+       "name": "fields",
+       "value": "files(id,name)"
+      },
+      {
+       "name": "pageSize",
+       "value": "5"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "1c0f68fb-2b49-488a-8ca4-21c56b1823c3",
+   "name": "Buscar Pasta Nao Classificados",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    2928,
+    304
+   ],
+   "credentials": {
+    "ID_08": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "ID_08",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "='{{ $json.files[0].id }}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false"
+      },
+      {
+       "name": "fields",
+       "value": "files(id,name,mimeType,modifiedTime)"
+      },
+      {
+       "name": "orderBy",
+       "value": "modifiedTime desc"
+      },
+      {
+       "name": "pageSize",
+       "value": "15"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "0e49b523-3725-42e2-b6a3-3f7041d65c2b",
+   "name": "Listar Arquivos Nao Classificados",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.4,
+   "position": [
+    3376,
+    224
+   ],
+   "credentials": {
+    "ID_08": {
+     "id": "REDACTED",
+     "name": "Credential"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 1
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ ($json.files && $json.files.length > 0) }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": ""
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "50453ddb-cf4d-4885-81c0-b32eed4bcd84",
+   "name": "Achou Nao Classificados?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    3152,
+    304
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ !!$json.imagem_url }}",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       },
+       "rightValue": ""
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "7f484f7e-133d-4fba-84a8-c1188fb69df8",
+   "name": "Cache Encontrado?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    688,
+    560
+   ]
+  }
+ ],
+ "connections": {
+  "Start": {
+   "main": [
+    [
+     {
+      "node": "Resolver Pasta e Chave",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Dados do Cache": {
+   "main": [
+    [
+     {
+      "node": "Formatar Saida Cache",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Cache Encontrado?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Tem Pasta Raiz Mapeada?": {
+   "main": [
+    [
+     {
+      "node": "Buscar Pasta Revestimentos",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Formatar Saida Sem Midia",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Pasta Revestimentos": {
+   "main": [
+    [
+     {
+      "node": "Tem Revestimentos?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Tem Revestimentos?": {
+   "main": [
+    [
+     {
+      "node": "Buscar Subpasta Combo",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Listar Arquivos Raiz Fallback",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Subpasta Combo": {
+   "main": [
+    [
+     {
+      "node": "Achou Combo Exato?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Achou Combo Exato?": {
+   "main": [
+    [
+     {
+      "node": "Listar Arquivos Combo",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Buscar Subpasta Combo Por Modelo",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Listar Arquivos Combo": {
+   "main": [
+    [
+     {
+      "node": "Selecionar Melhor Imagem",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Selecionar Melhor Imagem": {
+   "main": [
+    [
+     {
+      "node": "Achou Imagem?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Achou Imagem?": {
+   "main": [
+    [
+     {
+      "node": "Shopify Staged Upload",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Formatar Saida Sem Midia",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify Staged Upload": {
+   "main": [
+    [
+     {
+      "node": "Baixar Imagem do Drive",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Baixar Imagem do Drive": {
+   "main": [
+    [
+     {
+      "node": "Enviar Binario pro Staged URL",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Enviar Binario pro Staged URL": {
+   "main": [
+    [
+     {
+      "node": "Shopify File Create",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify File Create": {
+   "main": [
+    [
+     {
+      "node": "Extrair URL Shopify",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Salvar no Cache": {
+   "main": [
+    [
+     {
+      "node": "Formatar Saida Sucesso",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Extrair URL Shopify": {
+   "main": [
+    [
+     {
+      "node": "Imagem Pronta?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Imagem Pronta?": {
+   "main": [
+    [
+     {
+      "node": "Salvar no Cache",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Aguardar 1",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Aguardar 1": {
+   "main": [
+    [
+     {
+      "node": "Shopify Consultar Arquivo 1",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify Consultar Arquivo 1": {
+   "main": [
+    [
+     {
+      "node": "Extrair Retry 1",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Extrair Retry 1": {
+   "main": [
+    [
+     {
+      "node": "Imagem Pronta Retry 1?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Imagem Pronta Retry 1?": {
+   "main": [
+    [
+     {
+      "node": "Salvar no Cache",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Aguardar 2",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Aguardar 2": {
+   "main": [
+    [
+     {
+      "node": "Shopify Consultar Arquivo 2",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Shopify Consultar Arquivo 2": {
+   "main": [
+    [
+     {
+      "node": "Extrair Retry 2",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Extrair Retry 2": {
+   "main": [
+    [
+     {
+      "node": "Imagem Pronta Retry 2?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Imagem Pronta Retry 2?": {
+   "main": [
+    [
+     {
+      "node": "Salvar no Cache",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Formatar Saida Sucesso",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Subpasta Combo Por Modelo": {
+   "main": [
+    [
+     {
+      "node": "Achou Combo Por Modelo?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Achou Combo Por Modelo?": {
+   "main": [
+    [
+     {
+      "node": "Listar Arquivos Combo Por Modelo",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Listar Arquivos Raiz Fallback",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Listar Arquivos Combo Por Modelo": {
+   "main": [
+    [
+     {
+      "node": "Selecionar Melhor Imagem",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Listar Arquivos Raiz Fallback": {
+   "main": [
+    [
+     {
+      "node": "Raiz Fallback Vazia?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Raiz Fallback Vazia?": {
+   "main": [
+    [
+     {
+      "node": "Buscar Pasta Nao Classificados",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Selecionar Melhor Imagem",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Listar Arquivos Nao Classificados": {
+   "main": [
+    [
+     {
+      "node": "Selecionar Melhor Imagem",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar Pasta Nao Classificados": {
+   "main": [
+    [
+     {
+      "node": "Achou Nao Classificados?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Achou Nao Classificados?": {
+   "main": [
+    [
+     {
+      "node": "Listar Arquivos Nao Classificados",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Selecionar Melhor Imagem",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Resolver Pasta e Chave": {
+   "main": [
+    [
+     {
+      "node": "Buscar Dados do Cache",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Cache Encontrado?": {
+   "main": [
+    [
+     {
+      "node": "Formatar Saida Cache",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Tem Pasta Raiz Mapeada?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "availableInMCP": true,
+  "binaryMode": "separate",
+  "callerPolicy": "any"
+ },
+ "meta": {
+  "note": "Anonymized export for portfolio review"
+ },
+ "staticData": null,
+ "pinData": {}
+}
