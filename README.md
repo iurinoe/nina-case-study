@@ -2,7 +2,7 @@
 
 An interactive architecture map and live simulation of an autonomous AI sales assistant built and iterated in production from July to October 2026 for a high-ticket furniture e-commerce brand. It was retired in October 2026 when the company changed its CRM setup. It runs on **n8n**, the **OpenAI API (GPT-5 nano/mini)** and **GoHighLevel** (CRM & WhatsApp channel), with Shopify as the store.
 
-🌐 **Live demo:** https://portfolio-nina-lyart.vercel.app (also deployable on Vercel via `vercel.json`).
+🌐 **Live demo:** https://nina.frame-code.com (also deployable on Vercel via `vercel.json`).
 
 ---
 
@@ -48,7 +48,7 @@ This repository includes a pre-configured `vercel.json` and root fallback redire
 1. Push this repository to your GitHub account (`git push origin main`).
 2. Go to [Vercel](https://vercel.com/new) and click **Import Repository**.
 3. Keep default settings and click **Deploy**.
-4. Your portfolio is immediately live with HTTPS (e.g., `https://portfolio-nina-lyart.vercel.app`), ready to share with recruiters and engineering leaders.
+4. Your portfolio is immediately live with HTTPS (e.g., `https://nina.frame-code.com`), ready to share with recruiters and engineering leaders.
 
 ---
 
